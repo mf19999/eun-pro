@@ -35,6 +35,27 @@
   margin: 0;
 }
 
+.camera-dialog {
+  width: min(640px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 16px;
+  border: 1px solid #dce5ef;
+  border-radius: 16px;
+  color: inherit;
+}
+
+.camera-dialog::backdrop {
+  background: #172b4680;
+}
+
+.camera-dialog video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+  background: #172b46;
+}
+
 @media (max-width: 600px) {
   .login-layout {
     grid-template-columns: minmax(0, 1fr);
