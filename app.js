@@ -372,7 +372,31 @@ function openProblemCamera(onPhoto,openNativePicker){
   void startCamera();
 }
 
-function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">AI 문제 스캔 및 자동 분리</option></select></label><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진은 AI 서비스로 전송됩니다. 개인정보가 없는, 사용 권한이 있는 문제만 선택하세요.</p><div id="scanPreview"></div>${btn('analyze','AI 분석 실행')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<div id="mcq">${Array.from({length:5},(_,i)=>field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{$('scanPanel').hidden=mode.value!=='scan'};click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{if(pending)return;if(!scanSource)throw Error('먼저 문제 사진을 선택해 주세요.');if(!confirm('선택한 사진을 AI 서비스로 전송할까요?'))return;pending=true;$('analyze').disabled=true;try{msg('AI 분석 중입니다.');const result=await scanQuestion(scanSource);const cropped=await cropFigures(scanSource,result.figures);if(!active())return;const form=$('edit').elements;form.text.value=result.text;type.value=result.type;toggle();for(let i=0;i<5;i++)form['o'+i].value=result.options[i]||'';form.correct.value='';form.shortAnswer.value='';if(result.number)form.bookNumber.value=result.number;pic=cropped;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('분석 완료: 문제, 보기, 그림을 원본과 비교하고 정답을 직접 설정해 주세요. '+result.warning)}finally{pending=false;if(active())$('analyze').disabled=false}});click('cancel',returnFromEditor);
+function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option></select></label><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진을 선택하거나 촬영한 후 글자를 추출하면 문제 내용에 입력됩니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<div id="mcq">${Array.from({length:5},(_,i)=>field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{$('scanPanel').hidden=mode.value!=='scan'};click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{
+  if(pending)return;
+  if(!scanSource)throw Error('먼저 문제 사진을 선택해 주세요.');
+  const textField=$('edit').elements.text;
+  const originalText=textField.value;
+  const extractButton=$('analyze');
+  pending=true;
+  extractButton.disabled=true;
+  try{
+    msg('사진에서 글자를 읽는 중입니다.');
+    const text=await readPhotoText(scanSource);
+    if(!active())return;
+    if(!text)throw Error('읽을 수 있는 글자를 찾지 못했습니다. 글자가 선명하게 보이도록 다시 촬영해 주세요.');
+    if(textField.value!==originalText||originalText.trim()){
+      if(!confirm('문제 내용에 입력된 글을 사진에서 읽은 글자로 바꿀까요?'))return;
+    }
+    textField.value=text;
+    invalid=false;
+    msg('글자를 추출했습니다. 문제 내용을 확인하고 필요한 부분을 수정해 주세요.');
+  }finally{
+    pending=false;
+    extractButton.disabled=false;
+  }
+});
+click('cancel',returnFromEditor);
 const imageOptions=$('problemImageOptions'), chooseImage=$('chooseProblemImage');
 function showImageOptions(open){
   imageOptions.hidden=!open;
@@ -393,7 +417,7 @@ click('remove',()=>{if(pending)return;pic=null;scanSource=null;invalid=false;$('
     scanSource=data;
     if(mode.value==='scan'){
       $('scanPreview').innerHTML=image({imagePath:data});
-      msg('AI 분석 실행 또는 원본 이미지 사용을 선택해 주세요.');
+      msg('글자 추출 또는 원본 이미지 사용을 선택해 주세요.');
     }else{
       pic=data;
       invalid=false;
@@ -435,7 +459,37 @@ initializeSupabase().catch(error=>{
   msg(authError(error),true);
 });
 
-// AI 호출은 로컬 서버에서 수행하며 API 키는 브라우저에 전달하지 않는다.
-async function scanQuestion(data){let response;try{response=await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data})})}catch{throw Error('AI 서버에 연결할 수 없습니다. README의 Node 실행 방법을 확인해 주세요.')}let result;try{result=await response.json()}catch{throw Error('Live Server 대신 AI 지원 Node 서버로 실행해 주세요.')}if(!response.ok)throw Error(result.error||'AI 분석 실패');return result}
-// AI가 제시한 정규화 좌표를 원본 픽셀로 변환하고 여러 그림은 한 장으로 합친다.
-async function cropFigures(data,boxes){if(!boxes.length)return null;const im=new Image();im.src=data;await im.decode();const parts=boxes.map(b=>({x:Math.floor(b.x*im.width),y:Math.floor(b.y*im.height),w:Math.max(1,Math.ceil(b.w*im.width)),h:Math.max(1,Math.ceil(b.h*im.height))}));const width=Math.max(...parts.map(p=>p.w)),height=parts.reduce((n,p)=>n+p.h+12,0);const scale=Math.min(1,1600/width,2400/height);const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(width*scale));c.height=Math.max(1,Math.ceil(height*scale));const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);let y=0;for(const p of parts){ctx.drawImage(im,p.x,p.y,p.w,p.h,0,y,p.w*scale,p.h*scale);y+=(p.h+12)*scale}return c.toDataURL('image/jpeg',0.88)}
+// OCR runs in the browser. Only the library and language data are downloaded.
+const OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist';
+let ocrLibrary;
+
+function loadOcrLibrary(){
+  ocrLibrary??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=OCR_CDN+'/tesseract.min.js';
+    script.onload=()=>{
+      if(window.Tesseract?.createWorker)resolve(window.Tesseract);
+      else reject(Error('글자 인식 도구를 불러오지 못했습니다.'));
+    };
+    script.onerror=()=>{
+      script.remove();
+      reject(Error('글자 인식 도구를 다운로드할 수 없습니다. 인터넷 연결을 확인해 주세요.'));
+    };
+    document.head.append(script);
+  }).catch(error=>{ocrLibrary=null;throw error;});
+  return ocrLibrary;
+}
+
+async function readPhotoText(photo){
+  const {createWorker}=await loadOcrLibrary();
+  let worker;
+  try{
+    worker=await createWorker(['kor','eng'],1,{workerPath:OCR_CDN+'/worker.min.js'});
+    const {data}=await worker.recognize(photo);
+    return data.text.trim();
+  }catch{
+    throw Error('사진에서 글자를 읽지 못했습니다. 인터넷 연결과 사진 상태를 확인해 주세요.');
+  }finally{
+    await worker?.terminate();
+  }
+}
