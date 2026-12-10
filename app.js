@@ -449,7 +449,7 @@ function notes(){
   show(`<h1>오답노트</h1><form id="filterNotes">
     ${select('subject','과목',[['','전체'],...[...new Set(rows.map(n=>n.subject))].map(v=>[v,v])])}
     ${select('unit','단원',[['','전체'],...[...new Set(rows.map(n=>n.unit))].map(v=>[v,v])])}
-    <div class="actions"><button type="submit">검색</button>${btn('downloadNotesPdf','PDF 다운로드')}</div>
+    <div class="actions"><button type="submit">검색</button>${btn('downloadNotesPdf','정답·해설 포함 PDF 다운로드')}</div>
     </form><div id="notesList"></div>`);
   const download=$('downloadNotesPdf');
   let visibleNotes=[], exporting=false;
@@ -480,7 +480,12 @@ function notes(){
     });
     try{
       msg('PDF를 만드는 중입니다.');
-      const pdf=await buildNotesPdf(entries);
+      const withAnswers=await Promise.all(entries.map(async entry=>({
+        ...entry,
+        answer:entry.question?await readAnswer(entry.question.id):null
+      })));
+      if(page!==notesPage||uid!==userId)return;
+      const pdf=await buildNotesPdf(withAnswers);
       if(page!==notesPage||uid!==userId)return;
       const date=new Date().toLocaleDateString('sv-SE');
       pdf.save('오답노트-'+date+'.pdf');
@@ -556,25 +561,39 @@ async function buildNotesPdf(entries){
     }
   }
 
+  async function writeImage(source){
+    if(!/^data:image\/(jpeg|png|webp);base64,/.test(source||''))return;
+    const photo=new Image();
+    photo.src=source;
+    const loaded=await photo.decode().then(()=>true,()=>false);
+    if(!loaded){
+      writeText('첨부 이미지를 불러올 수 없습니다.',24);
+      return;
+    }
+    const scale=Math.min(contentWidth/photo.naturalWidth,730/photo.naturalHeight,1.5);
+    const width=photo.naturalWidth*scale, height=photo.naturalHeight*scale;
+    reserve(height+22);
+    context.drawImage(photo,margin,y+10,width,height);
+    y+=height+22;
+  }
+
   beginPage();
-  for(const [index,{note,question}] of entries.entries()){
+  for(const [index,{note,question,answer}] of entries.entries()){
     reserve(145);
     writeText((index+1)+'. '+[note.subject,note.unit,note.topic].filter(Boolean).join(' / '),28,true);
     writeText(question?(question.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.',32);
     if(question){
       for(const [i,option] of (question.options||[]).entries())writeText((i+1)+') '+option.text,27);
-      if(/^data:image\/(jpeg|png|webp);base64,/.test(question.imagePath||'')){
-        const photo=new Image();
-        photo.src=question.imagePath;
-        const loaded=await photo.decode().then(()=>true,()=>false);
-        if(loaded){
-          const scale=Math.min(contentWidth/photo.naturalWidth,730/photo.naturalHeight,1.5);
-          const width=photo.naturalWidth*scale, height=photo.naturalHeight*scale;
-          reserve(height+22);
-          context.drawImage(photo,margin,y+10,width,height);
-          y+=height+22;
-        }else writeText('첨부 이미지를 불러올 수 없습니다.',24);
-      }
+      await writeImage(question.imagePath);
+    }
+    if(answer){
+      reserve(85);
+      const correct=answerText(question,answer)||'등록된 정답이 없습니다.';
+      writeText('정답  '+correct,28,true);
+      const explanation=answer.explanation?.trim();
+      if(explanation)writeText('해설  '+explanation,27);
+      else writeText(answer.explanationImage?'해설 이미지':'등록된 해설이 없습니다.',27);
+      await writeImage(answer.explanationImage);
     }
     writeText('반복 오답 '+note.wrongCount+'회 / '+(note.resolved?'해결 완료':'미해결'),24);
     y+=34;
