@@ -1,0 +1,295 @@
+'use strict';
+const $=id=>document.getElementById(id), screen=$('screen');
+const empty=()=>({users:{},questions:{},questionAnswers:{},sessions:{},attempts:{},wrongNotes:{}});
+const savedGroups=['questions','questionAnswers','sessions','attempts','wrongNotes'];
+let db=empty(), uid=null, run=null, page=0;
+let supabase, activeUserId=null, accountVersion=0, saving=false;
+
+async function readData(request){
+  const {data,error}=await request;
+  if(error)throw error;
+  return data;
+}
+
+function records(){
+  return supabase.from('learning_records');
+}
+
+async function loadRecords(filter){
+  const rows=[];
+  const limit=100;
+  for(let offset=0;;offset+=limit){
+    const batch=await readData(filter(records().select('kind,id,data'))
+      .order('kind').order('id').range(offset,offset+limit-1));
+    rows.push(...batch);
+    if(batch.length<limit)return rows;
+  }
+}
+
+async function loadAccount(userId,profile,version){
+  const [owned,shared]=await Promise.all([
+    loadRecords(query=>query.eq('owner_id',userId).in('kind',savedGroups)),
+    loadRecords(query=>query.eq('kind','questions')
+      .eq('data->>visibility','public').eq('data->>deleted','false'))
+  ]);
+  const next=empty();
+  next.users[userId]=profile;
+  for(const {kind,id,data} of [...shared,...owned])next[kind][id]=data;
+  const authors=new Set(shared.map(row=>row.data.ownerId));
+  authors.delete(userId);
+  await Promise.all([...authors].map(async author=>{
+    const record=await readData(records().select('data').eq('kind','users').eq('id',author).maybeSingle());
+    if(record)next.users[author]=record.data;
+  }));
+  if(version!==accountVersion)return;
+  db=next;
+  uid=userId;
+  dashboard();
+}
+
+async function commit(change){
+  if(!uid||uid!==activeUserId)throw Error('다시 로그인해 주세요.');
+  if(saving)throw Error('저장이 진행 중입니다. 잠시 후 다시 시도해 주세요.');
+  const current=db, next=structuredClone(current);
+  change(next);
+  const changes=[];
+  for(const kind of savedGroups){
+    for(const [id,data] of Object.entries(next[kind])){
+      const prior=current[kind][id]??null;
+      if(JSON.stringify(prior)!==JSON.stringify(data))changes.push({kind,id,prior,data});
+    }
+  }
+  if(!changes.length)return;
+  saving=true;
+  try{
+    await readData(supabase.rpc('save_learning_records',{changes}));
+    if(db===current)db=next;
+  }finally{saving=false}
+}
+
+async function readAnswer(key){
+  if(db.questionAnswers[key])return db.questionAnswers[key];
+  const record=await readData(records().select('data').eq('kind','questionAnswers').eq('id',key).maybeSingle());
+  if(!record)throw Error('등록된 정답을 찾을 수 없습니다.');
+  return record.data;
+}
+
+async function logout(){
+  await readData(supabase.auth.signOut({scope:'local'}));
+}
+
+const id=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const msg=(s='',error=false)=>{$('message').textContent=s;$('message').className=error?'error':''};
+function show(html){page++;screen.innerHTML=html;$('home').hidden=!uid;$('logout').hidden=!uid;msg()}
+function guard(fn){return async(...args)=>{try{await fn(...args)}catch(e){msg(authError(e),true)}}}
+function click(name,fn){$(name).onclick=guard(fn)}
+function submit(name,fn){$(name).onsubmit=guard(async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('[type=submit]');if(b.disabled)return;b.disabled=true;try{await fn(new FormData(f))}finally{b.disabled=false}})}
+const field=(name,label,value='',type='text')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(value)}"></label>`;
+const select=(name,label,values,value='')=>`<label>${label}<select name="${name}">${values.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+const btn=(name,label,cls='secondary')=>`<button type="button" id="${esc(name)}" class="${cls}">${label}</button>`;
+const val=(f,k)=>String(f.get(k)??'').trim();
+const authLabels={
+  'invalid_credentials':'이메일 또는 비밀번호를 확인해 주세요.',
+  'user_already_exists':'이미 가입된 이메일입니다.',
+  'weak_password':'Supabase 비밀번호 조건을 확인해 주세요.',
+  'email_provider_disabled':'Supabase에서 이메일 로그인을 활성화해 주세요.',
+  'email_not_confirmed':'이메일 확인 링크를 열고 다시 로그인해 주세요.',
+  '40001':'다른 곳에서 데이터가 변경되었습니다. 새로고침한 뒤 다시 시도해 주세요.',
+  '42501':'Supabase 접근 정책과 로그인 상태를 확인해 주세요.',
+  'PGRST205':'Supabase SQL Editor에서 supabase.sql을 실행해 주세요.',
+  'PGRST202':'Supabase SQL Editor에서 관리자 모드용 supabase-admin.sql을 실행해 주세요.'
+};
+function authError(error){
+  return authLabels[error.code]||error.message||'처리 중 오류가 발생했습니다.';
+}
+
+function auth(signup=false,initialEmail=''){
+  show(`<h1>${signup?'회원가입':'로그인'}</h1><form id="auth" novalidate>${field('email','이메일',initialEmail,'email')}${field('password','비밀번호','','password')}<div class="actions"><button type="submit">${signup?'가입하기':'로그인'}</button>${btn('switch',signup?'로그인으로':'회원가입')}${signup?'':btn('resendConfirmation','확인 메일 다시 보내기')}</div></form>`);
+  const emailInput=$('auth').elements.email;
+  click('switch',()=>auth(!signup,emailInput.value));
+  if(!signup)click('resendConfirmation',async()=>{
+    const email=emailInput.value.trim().toLowerCase();
+    if(!email||!emailInput.validity.valid)throw Error('가입할 때 사용한 이메일을 입력해 주세요.');
+    const button=$('resendConfirmation'), authPage=page;
+    button.disabled=true;
+    try{
+      await readData(supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:new URL('.',location.href).href}}));
+      if(page===authPage)msg('재발송을 요청했습니다. 받은메일함과 스팸메일함을 확인해 주세요.');
+    }finally{button.disabled=false;}
+  });
+  submit('auth',async f=>{
+    const email=val(f,'email').toLowerCase(),password=String(f.get('password')||'');
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('올바른 이메일을 입력해 주세요.');
+    if(!password)throw Error('비밀번호를 입력해 주세요.');
+    if(signup){
+      if(password.length<8)throw Error('비밀번호는 8자리 이상 입력해 주세요.');
+      const data=await readData(supabase.auth.signUp({email,password,options:{emailRedirectTo:new URL('.',location.href).href}}));
+      if(!data.session){auth(false,email);msg('이메일 확인 링크를 열고 로그인해 주세요.');}
+    }else await readData(supabase.auth.signInWithPassword({email,password}));
+  });
+}
+
+function completeProfile(userId){
+  show(`<h1>프로필 설정</h1><form id="profile">${field('nickname','다른 회원에게 표시할 닉네임')}${select('role','사용자 유형',[['','선택'],['teacher','선생님'],['student','학생']])}<div class="actions"><button type="submit">저장</button>${btn('profileLogout','로그아웃')}</div></form>`);
+  click('profileLogout',logout);
+  submit('profile',async f=>{
+    const nickname=val(f,'nickname'),role=val(f,'role');
+    if(!nickname||nickname.length>30)throw Error('닉네임을 1~30자로 입력해 주세요.');
+    if(!['teacher','student'].includes(role))throw Error('사용자 유형을 선택해 주세요.');
+    const profile={nickname,role};
+    await readData(records().insert({kind:'users',id:userId,owner_id:userId,data:profile}));
+    if(activeUserId===userId)await openAccount(userId);
+  });
+}
+
+let adminMode=false;
+
+async function enterAdminMode(){
+  if(!uid){msg('관리자 계정으로 로그인한 뒤 관리자 모드를 눌러 주세요.');return;}
+  if(adminMode){await openAccount(activeUserId);return;}
+  const account=uid, version=accountVersion;
+  const allowed=await readData(supabase.rpc('is_learning_admin'));
+  if(!allowed)throw Error('관리자 권한이 부여된 계정으로 로그인해 주세요.');
+  if(version!==accountVersion||uid!==account)return;
+  show(`<h1>관리자 모드</h1><form id="adminPin"><label>관리자 모드 PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label><div class="actions"><button type="submit">관리자 모드 열기</button>${btn('adminCancel','취소')}</div></form>`);
+  const pinPage=page;
+  click('adminCancel',dashboard);
+  submit('adminPin',async form=>{
+    if(val(form,'pin')!=='1004')throw Error('PIN이 올바르지 않습니다.');
+    const rows=await loadRecords(query=>query);
+    if(version!==accountVersion||uid!==account||page!==pinPage)return;
+    const next=empty();
+    for(const {kind,id,data} of rows)next[kind][id]=data;
+    db=next;
+    adminMode=true;
+    $('adminMode').textContent='관리자 모드 나가기';
+    adminDashboard();
+  });
+}
+
+function adminDashboard(){
+  const questions=Object.values(db.questions).filter(q=>!q.deleted);
+  const sessions=Object.values(db.sessions);
+  show(`<h1>관리자 모드</h1><div class="actions">${btn('adminAdd','문제 등록')}</div>
+    <section><h2>전체 회원</h2>
+      ${Object.values(db.users).map(user=>`<p>${esc(user.nickname)} · ${user.role==='teacher'?'선생님':'학생'}</p>`).join('')}
+    </section>
+    <section><h2>전체 문제</h2>
+      ${questions.map(q=>`<article class="card"><h3>${esc(q.text||'이미지 문제')}</h3>
+        <p>${esc(db.users[q.ownerId]?.nickname||'알 수 없음')} · ${q.visibility==='public'?'공개':'비공개'}</p>
+        <div class="actions">${btn('adminEdit-'+q.id,'수정')}${btn('adminDelete-'+q.id,'삭제','danger')}</div>
+      </article>`).join('')||'<p>등록된 문제가 없습니다.</p>'}
+    </section>
+    <section><h2>전체 학습 기록</h2>
+      ${sessions.map(s=>{
+        const attempts=s.questionIds.map(key=>db.attempts[s.id+'_'+key]).filter(Boolean);
+        const correct=attempts.filter(attempt=>attempt.isCorrect).length;
+        return `<article class="card"><h3>${esc(db.users[s.userId]?.nickname||'알 수 없음')}</h3>
+          <p>${esc(new Date(s.createdAt).toLocaleString('ko-KR'))} · ${s.status==='completed'?'완료':'진행 중'}</p>
+          <p>전체 ${s.questionIds.length}문제 · 제출 ${attempts.length}개 · 정답 ${correct}개</p>
+        </article>`;
+      }).join('')||'<p>저장된 학습 기록이 없습니다.</p>'}
+    </section>`);
+  click('adminAdd',()=>editor());
+  for(const q of questions){
+    click('adminEdit-'+q.id,()=>editor(q.id));
+    click('adminDelete-'+q.id,async()=>{
+      if(!confirm('이 문제를 삭제할까요?'))return;
+      const version=accountVersion;
+      await commit(data=>{
+        data.questions[q.id].deleted=true;
+        data.questions[q.id].updatedAt=now();
+      });
+      if(version===accountVersion&&adminMode){adminDashboard();msg('문제가 삭제되었습니다.');}
+    });
+  }
+}
+
+function returnFromEditor(){
+  if(adminMode)adminDashboard();
+  else bank(false);
+}
+
+
+async function openAccount(userId){
+  const version=++accountVersion;
+  adminMode=false;
+  $('adminMode').textContent='관리자 모드';
+  uid=null;
+  run=null;
+  db=empty();
+  if(!userId){auth();return}
+  show('<p>학습 데이터를 불러오는 중입니다.</p>');
+  try{
+    const profile=await readData(records().select('data').eq('kind','users').eq('id',userId).maybeSingle());
+    if(version!==accountVersion)return;
+    if(profile)await loadAccount(userId,profile.data,version);
+    else completeProfile(userId);
+  }catch(error){
+    if(version!==accountVersion)return;
+    show(`<h1>학습 데이터를 불러오지 못했습니다.</h1><div class="actions">${btn('reload','다시 시도')}${btn('loadLogout','로그아웃')}</div>`);
+    msg(authError(error),true);
+    click('reload',()=>openAccount(userId));
+    click('loadLogout',logout);
+  }
+}
+
+async function initializeSupabase(){
+  const config=JSON.parse($('supabase-config').textContent);
+  if(!config.url||!config.publishableKey){
+    show('<h1>Supabase 설정이 필요합니다.</h1><p>프로젝트 URL과 Publishable Key를 index.html의 supabase-config에 입력해 주세요.</p>');
+    return;
+  }
+  if(!config.publishableKey.startsWith('sb_publishable_')){
+    throw Error('Supabase Publishable Key를 입력해 주세요.');
+  }
+  const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  supabase=createClient(config.url,config.publishableKey);
+  supabase.auth.onAuthStateChange((event,session)=>{
+    const userId=session?.user.id??null;
+    if(event!=='INITIAL_SESSION'&&userId===activeUserId)return;
+    activeUserId=userId;
+    // Defer database calls until the authentication callback has returned.
+    setTimeout(()=>{if(userId===activeUserId)openAccount(userId)},0);
+  });
+}
+
+function dashboard(){if(!uid)return auth();const u=db.users[uid];show(`<h1>${esc(u.nickname)}님의 학습 공간</h1><p>${u.role==='teacher'?'선생님':'학생'} 대시보드</p><div class="grid">${[['mine','개인 문제은행','나만의 문제 등록 및 관리'],['public','공개 문제은행','공개 문제 검색 및 복제'],['learn','문제 풀기','조건별 랜덤 학습'],['wrong','오답노트','틀린 문제 다시 풀기'],['results','학습 결과','저장된 학습 기록']].map(([k,t,d])=>`<article class="card"><h2>${t}</h2><p>${d}</p>${btn(k,'열기')}</article>`).join('')}</div>`);click('mine',()=>bank(false));click('public',()=>bank(true));click('learn',learning);click('wrong',notes);click('results',results)}
+const accessible=q=>!!uid&&q&&!q.deleted&&(q.ownerId===uid||q.visibility==='public');
+const own=q=>!!uid&&q&&!q.deleted&&(adminMode||q.ownerId===uid);
+const all=()=>Object.values(db.questions).filter(accessible);
+const categories=[['grade','학년'],['subject','과목'],['unit','대단원'],['topic','소주제']];
+function filters(edit=false,q={}){return `<div class="grid">${categories.map(([k,t])=>edit?`<label>${t}<input name="${k}" list="list-${k}" value="${esc(q[k])}"><datalist id="list-${k}">${[...new Set(all().map(x=>x[k]))].map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist></label>`:select(k,t,[['','전체'],...[...new Set(all().map(x=>x[k]))].map(v=>[v,v])],q[k])).join('')}${select('difficulty','난이도',[['',edit?'선택':'전체'],['상','상'],['중','중'],['하','하']],q.difficulty)}</div>`}
+const getFilters=f=>Object.fromEntries([...categories.map(x=>x[0]),'difficulty'].map(k=>[k,val(f,k)]));
+const matches=(q,f)=>Object.entries(f).every(([k,v])=>!v||q[k]===v);
+const source=q=>[q.bookName&&`문제집: ${q.bookName}`,q.bookPage&&`쪽수: ${q.bookPage}`,q.bookNumber&&`번호: ${q.bookNumber}`].filter(Boolean).join(" · ");
+const image=q=>q.imagePath&&/^data:image\/(jpeg|png|webp);base64,/.test(q.imagePath)?`<img src="${esc(q.imagePath)}" alt="문제 첨부 이미지">`:'';
+function bank(pub=false){show(`<h1>${pub?'공개':'개인'} 문제은행</h1><div class="actions">${btn('mine','개인 문제은행')}${btn('public','공개 문제은행')}${btn('add','문제 등록','')}</div><form id="search">${filters()}${field('keyword','검색어')}<button type="submit">검색</button></form><div id="list"></div>`);click('mine',()=>bank(false));click('public',()=>bank(true));click('add',()=>editor());function draw(f={},keyword=''){const rows=all().filter(q=>(pub?q.visibility==='public':q.ownerId===uid)&&matches(q,f)&&[q.text,q.grade,q.subject,q.unit,q.topic,q.bookName,q.bookPage,q.bookNumber].join(' ').toLowerCase().includes(keyword.toLowerCase()));$('list').innerHTML=rows.length?rows.map(q=>`<article class="card"><div class="muted">${esc([q.grade,q.subject,q.unit,q.topic,q.difficulty].join(' · '))} · ${q.visibility==='public'?'공개':'비공개'}</div><h2>${esc(q.text||'이미지 문제')}</h2>${image(q)}<p class="muted">${esc(source(q))}</p><div class="actions">${btn('detail-'+q.id,'상세')}${own(q)?btn('edit-'+q.id,'수정')+btn('delete-'+q.id,'삭제','danger'):''}${btn('clone-'+q.id,'복제')}</div></article>`).join(''):'<p>검색 조건에 맞는 문제가 없습니다.</p>';rows.forEach(q=>{click('detail-'+q.id,()=>detail(q.id,pub));click('clone-'+q.id,async()=>{const src=db.questions[q.id];if(!accessible(src))throw Error('이 문제는 복제할 수 없습니다.');const answer=await readAnswer(q.id);const key=id();await commit(d=>{d.questions[key]={...src,id:key,ownerId:uid,visibility:'private',createdAt:now(),updatedAt:now()};d.questionAnswers[key]={...answer,ownerId:uid}});bank(false);msg('개인 문제은행에 복제되었습니다.')});if(own(q)){click('edit-'+q.id,()=>editor(q.id));click('delete-'+q.id,async()=>{if(!own(db.questions[q.id]))throw Error('권한이 없습니다.');if(confirm('문제를 삭제할까요?')){await commit(d=>{d.questions[q.id].deleted=true;d.questions[q.id].updatedAt=now()});bank(pub);msg('문제가 삭제되었습니다.')}})}})}submit('search',f=>draw(getFilters(f),val(f,'keyword')));draw()}
+function detail(key,pub){const q=db.questions[key];if(!accessible(q))throw Error('현재 이용할 수 없는 문제입니다.');const a=db.questionAnswers[key];show(`<h1>문제 상세</h1><article class="card"><p>${esc(q.text)}</p>${image(q)}<p class="muted">${esc(source(q))}</p>${q.options.map(o=>`<p>${esc(o.text)}</p>`).join('')}${own(q)?`<p>정답: ${esc(answerText(q,a))}</p><p>해설: ${esc(a.explanation)}</p>${image({imagePath:a.explanationImage})}`:''}</article>${btn('back','목록으로')}`);click('back',()=>bank(pub))}
+// 이미지 크기와 실제 파일 헤더를 검사하고 미리보기 생성
+async function readImage(file){if(!file)return null;if(file.size>5*1024*1024)throw Error('이미지 용량은 최대 5MB까지 가능합니다.');const b=new Uint8Array(await file.slice(0,12).arrayBuffer());const jpg=b[0]===255&&b[1]===216&&b[2]===255,png=[137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v),webp=String.fromCharCode(...b.slice(0,4))==='RIFF'&&String.fromCharCode(...b.slice(8,12))==='WEBP';if(!((jpg&&file.type==='image/jpeg')||(png&&file.type==='image/png')||(webp&&file.type==='image/webp')))throw Error('JPG, PNG, WebP 이미지 파일만 등록할 수 있습니다.');const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('이미지를 읽지 못했습니다.'));r.readAsDataURL(file)});await new Promise((resolve,reject)=>{const im=new Image();im.onload=resolve;im.onerror=()=>reject(Error('올바른 이미지 파일이 아닙니다.'));im.src=data});return data}
+function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">AI 문제 스캔 및 자동 분리</option></select></label><label>문제 이미지 파일 선택 (기기에 따라 카메라 선택 가능)<input id="file" type="file" accept="image/jpeg,image/png,image/webp"></label><label>카메라 촬영 (지원 기기)<input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="scanPanel" hidden><p>사진은 AI 서비스로 전송됩니다. 개인정보가 없는, 사용 권한이 있는 문제만 선택하세요.</p><div id="scanPreview"></div>${btn('analyze','AI 분석 실행')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<div id="mcq">${Array.from({length:5},(_,i)=>field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{$('scanPanel').hidden=mode.value!=='scan'};click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{if(pending)return;if(!scanSource)throw Error('먼저 문제 사진을 선택해 주세요.');if(!confirm('선택한 사진을 AI 서비스로 전송할까요?'))return;pending=true;$('analyze').disabled=true;try{msg('AI 분석 중입니다.');const result=await scanQuestion(scanSource);const cropped=await cropFigures(scanSource,result.figures);if(!active())return;const form=$('edit').elements;form.text.value=result.text;type.value=result.type;toggle();for(let i=0;i<5;i++)form['o'+i].value=result.options[i]||'';form.correct.value='';form.shortAnswer.value='';if(result.number)form.bookNumber.value=result.number;pic=cropped;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('분석 완료: 문제, 보기, 그림을 원본과 비교하고 정답을 직접 설정해 주세요. '+result.warning)}finally{pending=false;if(active())$('analyze').disabled=false}});click('cancel',returnFromEditor);click('remove',()=>{if(pending)return;pic=null;scanSource=null;invalid=false;$('scanPreview').innerHTML='';$('file').value=$('camera').value='';$('preview').innerHTML='';msg()});for(const n of ['file','camera'])$(n).onchange=guard(async()=>{if(pending)return;const file=$(n).files[0];if(!file)return;pending=true;invalid=true;try{const data=await readImage(file);if(!active())return;if(mode.value==='scan'){scanSource=data;invalid=true;$('scanPreview').innerHTML=image({imagePath:data});msg('AI 분석 실행 또는 원본 이미지 사용을 선택해 주세요.')}else{pic=data;scanSource=data;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg()}}finally{pending=false;if(active())$(n).value=''}});// 해설 이미지도 문제 이미지와 동일하게 검증한다.
+click('exRemove',()=>{if(pending)return;exPic=null;exInvalid=false;$('exPreview').innerHTML='';msg()});for(const n of ['exFile','exCamera'])$(n).onchange=guard(async()=>{if(pending)return;const file=$(n).files[0];if(!file)return;pending=true;exInvalid=true;try{exPic=await readImage(file);exInvalid=false;$('exPreview').innerHTML=image({imagePath:exPic});msg()}finally{pending=false;if($(n))$(n).value=''}});submit('edit',async f=>{if(pending||invalid||exInvalid)throw Error('유효한 이미지 선택을 완료해 주세요.');if(key&&!own(db.questions[key]))throw Error('권한이 없습니다.');const fs=getFilters(f);for(const [k,t] of [...categories,['difficulty','난이도']])if(!fs[k])throw Error(t+'을(를) 입력하거나 선택해 주세요.');const text=val(f,'text');if(!text&&!pic)throw Error('문제 내용 또는 이미지를 등록해 주세요.');const mc=val(f,'type')==='mcq',options=mc?Array.from({length:5},(_,i)=>({id:q.options?.[i]?.id||id(),text:val(f,'o'+i)})):[];if(mc&&options.some(o=>!o.text))throw Error('객관식 보기 5개를 모두 입력해 주세요.');if(mc&&!options[val(f,'correct')])throw Error('정답을 하나 선택해 주세요.');if(!mc&&!val(f,'shortAnswer'))throw Error('주관식 정답을 입력해 주세요.');const k=key||id(),ownerId=q.ownerId||uid;await commit(d=>{d.questions[k]={id:k,ownerId,...fs,type:mc?'mcq':'short',text,options,bookName:val(f,'bookName'),bookPage:val(f,'bookPage'),bookNumber:val(f,'bookNumber'),imagePath:pic,visibility:val(f,'visibility'),deleted:false,createdAt:q.createdAt||now(),updatedAt:now()};d.questionAnswers[k]={ownerId,correctOptionId:mc?options[val(f,'correct')].id:null,correctText:mc?null:val(f,'shortAnswer'),explanation:val(f,'explanation'),explanationImage:exPic}});returnFromEditor();msg(key?'문제가 수정되었습니다.':'문제가 등록되었습니다.')})}
+// 출제 순서와 정답 비교는 브라우저에서 처리한다.
+function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+const answerText=(q,a)=>q.type==='mcq'?q.options.find(o=>o.id===a.correctOptionId)?.text:a.correctText;
+const normalize=s=>String(s).trim().toLowerCase();
+function learning(){const authors=[...new Set(all().map(q=>q.ownerId))];show(`<h1>학습 조건 선택</h1><form id="learn">${filters()}${select('ownerId','문제 제출자 닉네임',[['','전체'],...authors.map(k=>[k,db.users[k]?.nickname||'알 수 없음'])])}${select('count','출제 문제 수',[['5','5문제'],['10','10문제'],['20','20문제']],'5')}<button type="submit">학습 시작</button></form>`);submit('learn',f=>start({...getFilters(f),ownerId:val(f,'ownerId')},Number(val(f,'count'))))}
+async function start(filters,count,retry){if(!uid)throw Error('로그인 후 이용할 수 있습니다.');if(!retry&&![5,10,20].includes(count))throw Error('문제 수는 5개, 10개, 20개 중 선택해 주세요.');const qs=retry?[db.questions[retry]].filter(accessible):shuffle(all().filter(q=>matches(q,filters))).slice(0,count);if(!qs.length)throw Error('선택한 조건에 맞는 문제가 없습니다.');const s={id:id(),userId:uid,filters,questionIds:qs.map(q=>q.id),optionOrders:Object.fromEntries(qs.map(q=>[q.id,shuffle(q.options.map(o=>o.id))])),versions:Object.fromEntries(qs.map(q=>[q.id,q.updatedAt])),requestedCount:count,actualCount:qs.length,status:'active',createdAt:now(),completedAt:null,retry:!!retry};await commit(d=>d.sessions[s.id]=s);run=s.id;quiz();if(qs.length<count)msg('선택한 문제 수보다 등록된 문제가 적어 '+qs.length+'문제만 출제합니다.')}
+function quiz(){const s=db.sessions[run];if(!s||s.userId!==uid)return dashboard();const index=s.questionIds.findIndex(k=>!db.attempts[s.id+'_'+k]);if(index<0)return results(s.id);const key=s.questionIds[index],q=db.questions[key];if(!accessible(q)||q.updatedAt!==s.versions[key]){learning();msg('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.',true);return}show(`<h1>문제 풀이</h1><p>${index+1} / ${s.actualCount} 문제</p><progress value="${index}" max="${s.actualCount}"></progress><article class="card"><h2>${esc(q.text||'이미지 문제')}</h2>${image(q)}<p class="muted">문제 제출자: ${esc(db.users[q.ownerId]?.nickname||'알 수 없음')}</p><form id="answer">${q.type==='mcq'?s.optionOrders[key].map(k=>`<label class="choice"><input type="radio" name="answer" value="${esc(k)}">${esc(q.options.find(o=>o.id===k).text)}</label>`).join(''):field('answer','답안')}<button type="submit">정답 제출</button></form><div id="feedback" aria-live="polite"></div></article>`);submit('answer',async f=>{const answer=val(f,'answer');if(!answer)throw Error(q.type==='mcq'?'정답이라고 생각하는 보기를 선택해 주세요.':'답안을 입력해 주세요.');const currentPage=page;const result=await grade(s.id,key,answer);if(page!==currentPage)return;$('answer').hidden=true;$('feedback').innerHTML=`<h2 class="${result.isCorrect?'correct':'wrong'}">${result.isCorrect?'정답입니다!':'오답입니다. 오답노트에 저장되었습니다.'}</h2><p>정답: ${esc(result.correctAnswer)}</p><p>해설: ${esc(result.explanation||'등록된 해설이 없습니다.')}</p>${image({imagePath:result.explanationImage})}${btn('next',index+1===s.actualCount?'학습 결과':'다음 문제','')}`;click('next',quiz)})}
+async function grade(sid,key,answer){const s=db.sessions[sid],q=db.questions[key],ak=sid+'_'+key;if(!s||s.userId!==uid||!s.questionIds.includes(key))throw Error('해당 학습 기록에 접근할 수 없습니다.');if(!accessible(q)||q.updatedAt!==s.versions[key])throw Error('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.');const a=await readAnswer(key);if(db.attempts[ak])return {...db.attempts[ak],explanationImage:a.explanationImage||null};if(s.questionIds.find(k=>!db.attempts[sid+'_'+k])!==key)throw Error('출제 순서가 올바르지 않습니다.');if(!answer||(q.type==='mcq'&&!q.options.some(o=>o.id===answer)))throw Error('답안을 확인해 주세요.');const isCorrect=q.type==='mcq'?answer===a.correctOptionId:normalize(answer)===normalize(a.correctText);const r={userId:uid,sessionId:sid,questionId:key,submittedAnswer:answer,isCorrect,correctAnswer:answerText(q,a),explanation:a.explanation,explanationImage:a.explanationImage||null,grade:q.grade,subject:q.subject,unit:q.unit,topic:q.topic,submittedAt:now()};await commit(d=>{const {explanationImage,...record}=r;d.attempts[ak]=record;const nk=uid+'_'+key,n=d.wrongNotes[nk];if(!isCorrect)d.wrongNotes[nk]={userId:uid,questionId:key,subject:q.subject,unit:q.unit,topic:q.topic,wrongCount:(n?.wrongCount||0)+1,resolved:false,lastAttemptId:ak,updatedAt:now()};else if(n&&s.retry){n.resolved=true;n.lastAttemptId=ak;n.updatedAt=now()}if(s.questionIds.every(k=>d.attempts[sid+'_'+k])){d.sessions[sid].status='completed';d.sessions[sid].completedAt=now()}});return r}
+function results(sid){const rows=Object.values(db.sessions).filter(s=>s.userId===uid&&s.status==='completed'&&(!sid||s.id===sid)).sort((a,b)=>b.completedAt.localeCompare(a.completedAt));show(`<h1>학습 결과</h1>${rows.map(s=>{const correct=s.questionIds.filter(k=>db.attempts[s.id+'_'+k]?.isCorrect).length,score=Math.round(correct/s.actualCount*1000)/10;return `<article class="card"><p class="muted">${esc(new Date(s.completedAt).toLocaleString('ko-KR'))}</p><h2>총점 ${score}점</h2><p>전체 ${s.actualCount}문제 · 정답 ${correct}개 · 오답 ${s.actualCount-correct}개</p><p>정답률 ${score}%</p></article>`}).join('')||'<p>저장된 학습 결과가 없습니다.</p>'}${btn('notes','오답노트 이동')}`);click('notes',notes)}
+function notes(){const rows=Object.values(db.wrongNotes).filter(n=>n.userId===uid);show(`<h1>오답노트</h1><form id="filterNotes">${select('subject','과목',[['','전체'],...[...new Set(rows.map(n=>n.subject))].map(v=>[v,v])])}${select('unit','단원',[['','전체'],...[...new Set(rows.map(n=>n.unit))].map(v=>[v,v])])}<button type="submit">검색</button></form><div id="notesList"></div>`);function draw(subject='',unit=''){const ns=rows.filter(n=>(!subject||n.subject===subject)&&(!unit||n.unit===unit));$('notesList').innerHTML=ns.map(n=>{const q=db.questions[n.questionId],ok=accessible(q);return `<article class="card"><p class="muted">${esc(n.subject+' · '+n.unit+' · '+n.topic)}</p><h2>${ok?esc(q.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.'}</h2>${ok?image(q):''}<p>반복 오답 ${n.wrongCount}회 · ${n.resolved?'해결 완료':'미해결'}</p>${ok?btn('retry-'+n.questionId,'다시 풀기'):''}</article>`}).join('')||'<p>저장된 오답 문제가 없습니다.</p>';ns.forEach(n=>{if(accessible(db.questions[n.questionId]))click('retry-'+n.questionId,()=>start({},1,n.questionId))})}submit('filterNotes',f=>draw(val(f,'subject'),val(f,'unit')));draw()}
+click('home',()=>adminMode?adminDashboard():dashboard());
+click('adminMode',enterAdminMode);
+click('logout',logout);
+initializeSupabase().catch(error=>{
+  show('<h1>Supabase에 연결하지 못했습니다.</h1>');
+  msg(authError(error),true);
+});
+
+// AI 호출은 로컬 서버에서 수행하며 API 키는 브라우저에 전달하지 않는다.
+async function scanQuestion(data){let response;try{response=await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data})})}catch{throw Error('AI 서버에 연결할 수 없습니다. README의 Node 실행 방법을 확인해 주세요.')}let result;try{result=await response.json()}catch{throw Error('Live Server 대신 AI 지원 Node 서버로 실행해 주세요.')}if(!response.ok)throw Error(result.error||'AI 분석 실패');return result}
+// AI가 제시한 정규화 좌표를 원본 픽셀로 변환하고 여러 그림은 한 장으로 합친다.
+async function cropFigures(data,boxes){if(!boxes.length)return null;const im=new Image();im.src=data;await im.decode();const parts=boxes.map(b=>({x:Math.floor(b.x*im.width),y:Math.floor(b.y*im.height),w:Math.max(1,Math.ceil(b.w*im.width)),h:Math.max(1,Math.ceil(b.h*im.height))}));const width=Math.max(...parts.map(p=>p.w)),height=parts.reduce((n,p)=>n+p.h+12,0);const scale=Math.min(1,1600/width,2400/height);const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(width*scale));c.height=Math.max(1,Math.ceil(height*scale));const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);let y=0;for(const p of parts){ctx.drawImage(im,p.x,p.y,p.w,p.h,0,y,p.w*scale,p.h*scale);y+=(p.h+12)*scale}return c.toDataURL('image/jpeg',0.88)}

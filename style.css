@@ -1,0 +1,19 @@
+/* 반응형 카드와 입력 화면 */
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172b46;font:16px/1.6 system-ui,sans-serif}header{background:#fff;border-bottom:1px solid #dce5ef;padding:18px max(20px,calc((100vw - 1050px)/2));display:flex;justify-content:space-between;align-items:center;gap:12px}.brand{font-size:22px;font-weight:800}.brand small{display:block;font-size:12px;color:#53657b}main{max-width:1050px;margin:auto;padding:24px 18px}footer{text-align:center;color:#53657b;padding:24px}.notice{background:#fff4d9;border:1px solid #e9d5a0;padding:12px;border-radius:12px;font-size:14px}#message:not(:empty){padding:12px;margin:12px 0;background:#e6efff;border-radius:10px}#message.error{background:#ffe9e9;color:#9b2020}h1{font-size:28px;margin:18px 0}h2{font-size:20px}.card,form{background:white;border:1px solid #dce5ef;border-radius:16px;padding:20px;margin:12px 0;box-shadow:0 3px 12px #172b4608}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}.grid .card{margin:0}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}label{display:block;font-weight:600;margin:10px 0}input,select,textarea{display:block;width:100%;padding:11px;border:1px solid #aebed0;border-radius:8px;font:inherit;background:white;color:inherit}textarea{min-height:90px}button{font:inherit;font-weight:650;border:0;border-radius:9px;padding:10px 16px;background:#245ac5;color:white;cursor:pointer}button.secondary,nav button{background:#e8eef9;color:#23477e}button.danger{background:#a52d3c}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #e0a320;outline-offset:2px}img{display:block;max-width:100%;max-height:350px;object-fit:contain;margin:12px 0} .choice{display:flex;gap:12px;align-items:center;border:1px solid #ccd7e4;padding:12px;border-radius:10px}.choice input{width:auto}.muted{color:#53657b;font-size:14px}.correct{color:#17623c}.wrong{color:#a52d3c}progress{width:100%;accent-color:#245ac5}[hidden]{display:none!important}@media(max-width:600px){header{padding:12px;flex-wrap:wrap}.brand{font-size:19px}main{padding:14px 10px}.card,form{padding:14px}h1{font-size:23px}.actions button{flex:1 1 auto}}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.header-image {
+  flex-shrink: 0;
+  width: clamp(36px, 12vw, 64px);
+  max-width: 25%;
+  height: auto;
+  margin: 0;
+  border-radius: 12px;
+}
