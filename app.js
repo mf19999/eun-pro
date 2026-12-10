@@ -449,13 +449,16 @@ function notes(){
   show(`<h1>오답노트</h1><form id="filterNotes">
     ${select('subject','과목',[['','전체'],...[...new Set(rows.map(n=>n.subject))].map(v=>[v,v])])}
     ${select('unit','단원',[['','전체'],...[...new Set(rows.map(n=>n.unit))].map(v=>[v,v])])}
-    <div class="actions"><button type="submit">검색</button>${btn('downloadNotesPdf','정답·해설 포함 PDF 다운로드')}</div>
+    <div class="actions"><button type="submit">검색</button>${btn('downloadNotesPdf','오답문제 PDF 다운로드')}${btn('downloadNotesAnswersPdf','정답·해설 포함 PDF 다운로드')}</div>
     </form><div id="notesList"></div>`);
-  const download=$('downloadNotesPdf');
+  const downloadButtons=[$('downloadNotesPdf'),$('downloadNotesAnswersPdf')];
   let visibleNotes=[], exporting=false;
+  function updateDownloadButtons(){
+    for(const button of downloadButtons)button.disabled=exporting||visibleNotes.length===0;
+  }
   function draw(subject='',unit=''){
     visibleNotes=rows.filter(n=>(!subject||n.subject===subject)&&(!unit||n.unit===unit));
-    download.disabled=exporting||visibleNotes.length===0;
+    updateDownloadButtons();
     $('notesList').innerHTML=visibleNotes.map(n=>{
       const q=db.questions[n.questionId],ok=accessible(q);
       return `<article class="card"><p class="muted">${esc(n.subject+' · '+n.unit+' · '+n.topic)}</p>
@@ -469,10 +472,10 @@ function notes(){
     }
   }
   submit('filterNotes',f=>draw(val(f,'subject'),val(f,'unit')));
-  click('downloadNotesPdf',async()=>{
+  async function downloadPdf(includeAnswers){
     if(exporting||!visibleNotes.length)return;
     exporting=true;
-    download.disabled=true;
+    updateDownloadButtons();
     const notesPage=page, userId=uid;
     const entries=visibleNotes.map(note=>{
       const question=db.questions[note.questionId];
@@ -480,23 +483,26 @@ function notes(){
     });
     try{
       msg('PDF를 만드는 중입니다.');
-      const withAnswers=await Promise.all(entries.map(async entry=>({
-        ...entry,
-        answer:entry.question?await readAnswer(entry.question.id):null
-      })));
+      if(includeAnswers){
+        await Promise.all(entries.map(async entry=>{
+          if(entry.question)entry.answer=await readAnswer(entry.question.id);
+        }));
+      }
       if(page!==notesPage||uid!==userId)return;
-      const pdf=await buildNotesPdf(withAnswers);
+      const pdf=await buildNotesPdf(entries);
       if(page!==notesPage||uid!==userId)return;
       const date=new Date().toLocaleDateString('sv-SE');
-      pdf.save('오답노트-'+date+'.pdf');
+      pdf.save((includeAnswers?'오답노트-정답과해설-':'오답문제-')+date+'.pdf');
       msg('PDF 다운로드를 시작했습니다.');
     }catch(error){
       if(page===notesPage&&uid===userId)throw error;
     }finally{
       exporting=false;
-      download.disabled=visibleNotes.length===0;
+      updateDownloadButtons();
     }
-  });
+  }
+  click('downloadNotesPdf',()=>downloadPdf(false));
+  click('downloadNotesAnswersPdf',()=>downloadPdf(true));
   draw();
 }
 
