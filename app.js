@@ -91,7 +91,8 @@ const btn=(name,label,cls='secondary')=>`<button type="button" id="${esc(name)}"
 const val=(f,k)=>String(f.get(k)??'').trim();
 const authLabels={
   'invalid_credentials':'이메일 또는 비밀번호를 확인해 주세요.',
-  'user_already_exists':'이미 가입된 이메일입니다.',
+  'user_already_exists':'이미 가입된 이메일입니다. 로그인으로 이동해 주세요.',
+  'email_exists':'이미 가입된 이메일입니다. 로그인으로 이동해 주세요.',
   'weak_password':'Supabase 비밀번호 조건을 확인해 주세요.',
   'email_provider_disabled':'Supabase에서 이메일 로그인을 활성화해 주세요.',
   'email_not_confirmed':'이메일 확인 링크를 열고 다시 로그인해 주세요.',
@@ -105,7 +106,24 @@ function authError(error){
 }
 
 function auth(signup=false,initialEmail=''){
-  show(`<h1>${signup?'회원가입':'로그인'}</h1><form id="auth" novalidate>${field('email','이메일',initialEmail,'email')}${field('password','비밀번호','','password')}<div class="actions"><button type="submit">${signup?'가입하기':'로그인'}</button>${btn('switch',signup?'로그인으로':'회원가입')}${signup?'':btn('resendConfirmation','확인 메일 다시 보내기')}</div></form>`);
+  const passwordHint=signup?'<p class="muted" id="signup-password-hint">비밀번호는 8자리 이상 가능합니다.</p>':'';
+  const loginImage=signup?'':'<img class="login-image" src="images/eun_note.png" alt="" width="1254" height="1254">';
+  show(`
+    <h1>${signup?'회원가입':'로그인'}</h1>
+    <form id="auth"${signup?'':' class="login-layout"'} novalidate>
+      <div>
+        ${field('email','이메일',initialEmail,'email')}
+        ${field('password','비밀번호','','password')}
+        ${passwordHint}
+        <div class="actions">
+          <button type="submit">${signup?'가입하기':'로그인'}</button>
+          ${btn('switch',signup?'로그인으로':'회원가입')}
+          ${signup?'':btn('resendConfirmation','확인 메일 다시 보내기')}
+        </div>
+      </div>
+      ${loginImage}
+    </form>`);
+  if(signup)$('auth').elements.password.setAttribute('aria-describedby','signup-password-hint');
   const emailInput=$('auth').elements.email;
   click('switch',()=>auth(!signup,emailInput.value));
   if(!signup)click('resendConfirmation',async()=>{
@@ -125,7 +143,10 @@ function auth(signup=false,initialEmail=''){
     if(signup){
       if(password.length<8)throw Error('비밀번호는 8자리 이상 입력해 주세요.');
       const data=await readData(supabase.auth.signUp({email,password,options:{emailRedirectTo:new URL('.',location.href).href}}));
-      if(!data.session){auth(false,email);msg('이메일 확인 링크를 열고 로그인해 주세요.');}
+      if(!data.session&&data.user?.identities?.length===0){
+        throw Error(authLabels.user_already_exists);
+      }
+      if(!data.session){auth(false,email);msg('가입할 이메일이 본인임을 확인하기 위해, 이메일주소로 확인링크를 보냈습니다. 확인링크를 클릭 후, 로그인이 가능합니다.');}
     }else await readData(supabase.auth.signInWithPassword({email,password}));
   });
 }

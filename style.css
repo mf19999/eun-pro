@@ -19,3 +19,29 @@
   margin: 0;
   border-radius: 12px;
 }
+
+.login-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32%);
+  align-items: center;
+  gap: 24px;
+}
+
+.login-image {
+  justify-self: center;
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .login-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .login-image {
+    max-width: 160px;
+  }
+}
