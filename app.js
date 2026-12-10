@@ -444,7 +444,144 @@ async function start(filters,count,retry){if(!uid)throw Error('로그인 후 이
 function quiz(){const s=db.sessions[run];if(!s||s.userId!==uid)return dashboard();const index=s.questionIds.findIndex(k=>!db.attempts[s.id+'_'+k]);if(index<0)return results(s.id);const key=s.questionIds[index],q=db.questions[key];if(!accessible(q)||q.updatedAt!==s.versions[key]){learning();msg('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.',true);return}show(`<h1>문제 풀이</h1><p>${index+1} / ${s.actualCount} 문제</p><progress value="${index}" max="${s.actualCount}"></progress><article class="card"><h2>${esc(q.text||'이미지 문제')}</h2>${image(q)}<p class="muted">문제 제출자: ${esc(db.users[q.ownerId]?.nickname||'알 수 없음')}</p><form id="answer">${q.type==='mcq'?s.optionOrders[key].map(k=>`<label class="choice"><input type="radio" name="answer" value="${esc(k)}">${esc(q.options.find(o=>o.id===k).text)}</label>`).join(''):field('answer','답안')}<button type="submit">정답 제출</button></form><div id="feedback" aria-live="polite"></div></article>`);submit('answer',async f=>{const answer=val(f,'answer');if(!answer)throw Error(q.type==='mcq'?'정답이라고 생각하는 보기를 선택해 주세요.':'답안을 입력해 주세요.');const currentPage=page;const result=await grade(s.id,key,answer);if(page!==currentPage)return;$('answer').hidden=true;$('feedback').innerHTML=`<h2 class="${result.isCorrect?'correct':'wrong'}">${result.isCorrect?'정답입니다!':'오답입니다. 오답노트에 저장되었습니다.'}</h2><p>정답: ${esc(result.correctAnswer)}</p><p>해설: ${esc(result.explanation||'등록된 해설이 없습니다.')}</p>${image({imagePath:result.explanationImage})}${btn('next',index+1===s.actualCount?'학습 결과':'다음 문제','')}`;click('next',quiz)})}
 async function grade(sid,key,answer){const s=db.sessions[sid],q=db.questions[key],ak=sid+'_'+key;if(!s||s.userId!==uid||!s.questionIds.includes(key))throw Error('해당 학습 기록에 접근할 수 없습니다.');if(!accessible(q)||q.updatedAt!==s.versions[key])throw Error('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.');const a=await readAnswer(key);if(db.attempts[ak])return {...db.attempts[ak],explanationImage:a.explanationImage||null};if(s.questionIds.find(k=>!db.attempts[sid+'_'+k])!==key)throw Error('출제 순서가 올바르지 않습니다.');if(!answer||(q.type==='mcq'&&!q.options.some(o=>o.id===answer)))throw Error('답안을 확인해 주세요.');const isCorrect=q.type==='mcq'?answer===a.correctOptionId:normalize(answer)===normalize(a.correctText);const r={userId:uid,sessionId:sid,questionId:key,submittedAnswer:answer,isCorrect,correctAnswer:answerText(q,a),explanation:a.explanation,explanationImage:a.explanationImage||null,grade:q.grade,subject:q.subject,unit:q.unit,topic:q.topic,submittedAt:now()};await commit(d=>{const {explanationImage,...record}=r;d.attempts[ak]=record;const nk=uid+'_'+key,n=d.wrongNotes[nk];if(!isCorrect)d.wrongNotes[nk]={userId:uid,questionId:key,subject:q.subject,unit:q.unit,topic:q.topic,wrongCount:(n?.wrongCount||0)+1,resolved:false,lastAttemptId:ak,updatedAt:now()};else if(n&&s.retry){n.resolved=true;n.lastAttemptId=ak;n.updatedAt=now()}if(s.questionIds.every(k=>d.attempts[sid+'_'+k])){d.sessions[sid].status='completed';d.sessions[sid].completedAt=now()}});return r}
 function results(sid){const rows=Object.values(db.sessions).filter(s=>s.userId===uid&&s.status==='completed'&&(!sid||s.id===sid)).sort((a,b)=>b.completedAt.localeCompare(a.completedAt));show(`<h1>학습 결과</h1>${rows.map(s=>{const correct=s.questionIds.filter(k=>db.attempts[s.id+'_'+k]?.isCorrect).length,score=Math.round(correct/s.actualCount*1000)/10;return `<article class="card"><p class="muted">${esc(new Date(s.completedAt).toLocaleString('ko-KR'))}</p><h2>총점 ${score}점</h2><p>전체 ${s.actualCount}문제 · 정답 ${correct}개 · 오답 ${s.actualCount-correct}개</p><p>정답률 ${score}%</p></article>`}).join('')||'<p>저장된 학습 결과가 없습니다.</p>'}${btn('notes','오답노트 이동')}`);click('notes',notes)}
-function notes(){const rows=Object.values(db.wrongNotes).filter(n=>n.userId===uid);show(`<h1>오답노트</h1><form id="filterNotes">${select('subject','과목',[['','전체'],...[...new Set(rows.map(n=>n.subject))].map(v=>[v,v])])}${select('unit','단원',[['','전체'],...[...new Set(rows.map(n=>n.unit))].map(v=>[v,v])])}<button type="submit">검색</button></form><div id="notesList"></div>`);function draw(subject='',unit=''){const ns=rows.filter(n=>(!subject||n.subject===subject)&&(!unit||n.unit===unit));$('notesList').innerHTML=ns.map(n=>{const q=db.questions[n.questionId],ok=accessible(q);return `<article class="card"><p class="muted">${esc(n.subject+' · '+n.unit+' · '+n.topic)}</p><h2>${ok?esc(q.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.'}</h2>${ok?image(q):''}<p>반복 오답 ${n.wrongCount}회 · ${n.resolved?'해결 완료':'미해결'}</p>${ok?btn('retry-'+n.questionId,'다시 풀기'):''}</article>`}).join('')||'<p>저장된 오답 문제가 없습니다.</p>';ns.forEach(n=>{if(accessible(db.questions[n.questionId]))click('retry-'+n.questionId,()=>start({},1,n.questionId))})}submit('filterNotes',f=>draw(val(f,'subject'),val(f,'unit')));draw()}
+function notes(){
+  const rows=Object.values(db.wrongNotes).filter(n=>n.userId===uid);
+  show(`<h1>오답노트</h1><form id="filterNotes">
+    ${select('subject','과목',[['','전체'],...[...new Set(rows.map(n=>n.subject))].map(v=>[v,v])])}
+    ${select('unit','단원',[['','전체'],...[...new Set(rows.map(n=>n.unit))].map(v=>[v,v])])}
+    <div class="actions"><button type="submit">검색</button>${btn('downloadNotesPdf','PDF 다운로드')}</div>
+    </form><div id="notesList"></div>`);
+  const download=$('downloadNotesPdf');
+  let visibleNotes=[], exporting=false;
+  function draw(subject='',unit=''){
+    visibleNotes=rows.filter(n=>(!subject||n.subject===subject)&&(!unit||n.unit===unit));
+    download.disabled=exporting||visibleNotes.length===0;
+    $('notesList').innerHTML=visibleNotes.map(n=>{
+      const q=db.questions[n.questionId],ok=accessible(q);
+      return `<article class="card"><p class="muted">${esc(n.subject+' · '+n.unit+' · '+n.topic)}</p>
+        <h2>${ok?esc(q.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.'}</h2>
+        ${ok?image(q):''}
+        <p>반복 오답 ${n.wrongCount}회 · ${n.resolved?'해결 완료':'미해결'}</p>
+        ${ok?btn('retry-'+n.questionId,'다시 풀기'):''}</article>`;
+    }).join('')||'<p>저장된 오답 문제가 없습니다.</p>';
+    for(const n of visibleNotes){
+      if(accessible(db.questions[n.questionId]))click('retry-'+n.questionId,()=>start({},1,n.questionId));
+    }
+  }
+  submit('filterNotes',f=>draw(val(f,'subject'),val(f,'unit')));
+  click('downloadNotesPdf',async()=>{
+    if(exporting||!visibleNotes.length)return;
+    exporting=true;
+    download.disabled=true;
+    const notesPage=page, userId=uid;
+    const entries=visibleNotes.map(note=>{
+      const question=db.questions[note.questionId];
+      return {note,question:accessible(question)?question:null};
+    });
+    try{
+      msg('PDF를 만드는 중입니다.');
+      const pdf=await buildNotesPdf(entries);
+      if(page!==notesPage||uid!==userId)return;
+      const date=new Date().toLocaleDateString('sv-SE');
+      pdf.save('오답노트-'+date+'.pdf');
+      msg('PDF 다운로드를 시작했습니다.');
+    }catch(error){
+      if(page===notesPage&&uid===userId)throw error;
+    }finally{
+      exporting=false;
+      download.disabled=visibleNotes.length===0;
+    }
+  });
+  draw();
+}
+
+async function buildNotesPdf(entries){
+  let jsPDF;
+  try{
+    ({jsPDF}=await import('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/+esm'));
+  }catch{
+    throw Error('PDF 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+  }
+  const pdf=new jsPDF({unit:'mm',format:'a4',compress:true});
+  const canvas=document.createElement('canvas');
+  canvas.width=1240;
+  canvas.height=1754;
+  const context=canvas.getContext('2d');
+  const margin=80, contentWidth=canvas.width-2*margin, bottom=canvas.height-105;
+  const font='"Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+  let y=0, pageNumber=0;
+
+  function finishPage(){
+    context.fillStyle='#53657b';
+    context.font='22px '+font;
+    context.fillText(String(pageNumber),margin,canvas.height-50);
+    if(pageNumber>1)pdf.addPage();
+    pdf.addImage(canvas.toDataURL('image/jpeg',0.94),'JPEG',0,0,210,297);
+  }
+  function beginPage(){
+    pageNumber++;
+    context.fillStyle='#fff';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.fillStyle='#172b46';
+    context.font='bold 48px '+font;
+    context.fillText('오답노트',margin,125);
+    y=205;
+  }
+  function reserve(height){
+    if(y+height<=bottom)return;
+    finishPage();
+    beginPage();
+  }
+  function writeText(value,size,bold=false){
+    const fontStyle=(bold?'bold ':'')+size+'px '+font;
+    const lineHeight=Math.ceil(size*1.45);
+    context.font=fontStyle;
+    function writeLine(line){
+      reserve(lineHeight);
+      context.fillStyle='#172b46';
+      context.font=fontStyle;
+      context.fillText(line,margin,y+size);
+      y+=lineHeight;
+    }
+    for(const paragraph of String(value??'').split(/\r?\n/)){
+      let line='';
+      for(const character of paragraph){
+        if(line&&context.measureText(line+character).width>contentWidth){
+          writeLine(line);
+          line='';
+        }
+        line+=character;
+      }
+      writeLine(line);
+    }
+  }
+
+  beginPage();
+  for(const [index,{note,question}] of entries.entries()){
+    reserve(145);
+    writeText((index+1)+'. '+[note.subject,note.unit,note.topic].filter(Boolean).join(' / '),28,true);
+    writeText(question?(question.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.',32);
+    if(question){
+      for(const [i,option] of (question.options||[]).entries())writeText((i+1)+') '+option.text,27);
+      if(/^data:image\/(jpeg|png|webp);base64,/.test(question.imagePath||'')){
+        const photo=new Image();
+        photo.src=question.imagePath;
+        const loaded=await photo.decode().then(()=>true,()=>false);
+        if(loaded){
+          const scale=Math.min(contentWidth/photo.naturalWidth,730/photo.naturalHeight,1.5);
+          const width=photo.naturalWidth*scale, height=photo.naturalHeight*scale;
+          reserve(height+22);
+          context.drawImage(photo,margin,y+10,width,height);
+          y+=height+22;
+        }else writeText('첨부 이미지를 불러올 수 없습니다.',24);
+      }
+    }
+    writeText('반복 오답 '+note.wrongCount+'회 / '+(note.resolved?'해결 완료':'미해결'),24);
+    y+=34;
+  }
+  finishPage();
+  return pdf;
+}
 const goHome=()=>adminMode?adminDashboard():dashboard();
 click('home',goHome);
 click('brandHome',event=>{
