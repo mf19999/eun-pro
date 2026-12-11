@@ -43,6 +43,7 @@ async function loadAccount(userId,profile,version){
     if(record)next.users[author]=record.data;
   }));
   if(version!==accountVersion)return;
+  addSampleQuestions(next);
   db=next;
   uid=userId;
   if(testModeRequested)await openTestCatalog();
@@ -186,6 +187,7 @@ async function enterAdminMode(){
     if(version!==accountVersion||uid!==account||page!==pinPage)return;
     const next=empty();
     for(const {kind,id,data} of rows)next[kind][id]=data;
+    addSampleQuestions(next);
     db=next;
     adminMode=true;
     $('adminMode').textContent='관리자 모드 나가기';
@@ -194,7 +196,7 @@ async function enterAdminMode(){
 }
 
 function adminDashboard(){
-  const questions=Object.values(db.questions).filter(q=>!q.deleted);
+  const questions=Object.values(db.questions).filter(q=>!q.deleted&&q.ownerId!==sampleOwnerId);
   const sessions=Object.values(db.sessions);
   show(`<h1>관리자 모드</h1><div class="actions">${btn('adminAdd','문제 등록')}</div>
     <section><h2>전체 회원</h2>
@@ -305,7 +307,7 @@ function dashboard(){
   bindLearningMenu();
 }
 const accessible=q=>!!uid&&q&&!q.deleted&&(q.ownerId===uid||q.visibility==='public');
-const own=q=>!!uid&&q&&!q.deleted&&(adminMode||q.ownerId===uid);
+const own=q=>!!uid&&q&&!q.deleted&&q.ownerId!==sampleOwnerId&&(adminMode||q.ownerId===uid);
 const all=()=>Object.values(db.questions).filter(accessible);
 const categories=[['grade','학년'],['subject','과목'],['unit','대단원'],['topic','소주제']];
 function filters(edit=false,q={}){return `<div class="grid">${categories.map(([k,t])=>edit?`<label>${t}<input name="${k}" list="list-${k}" value="${esc(q[k])}"><datalist id="list-${k}">${[...new Set(all().map(x=>x[k]))].map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist></label>`:select(k,t,[['','전체'],...[...new Set(all().map(x=>x[k]))].map(v=>[v,v])],q[k])).join('')}${select('difficulty','난이도',[['',edit?'선택':'전체'],['상','상'],['중','중'],['하','하']],q.difficulty)}</div>`}
@@ -466,10 +468,11 @@ click('exRemove',()=>{if(pending)return;exPic=null;exInvalid=false;$('exPreview'
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 const answerText=(q,a)=>q.type==='mcq'?q.options.find(o=>o.id===a.correctOptionId)?.text:a.correctText;
 const normalize=s=>String(s).trim().toLowerCase();
+const normalizeSampleAnswer=value=>normalize(value).normalize('NFKC').replace(/\s+/g,'').replace(/[.!?。！？]+$/u,'');
 function learning(){const authors=[...new Set(all().map(q=>q.ownerId))];show(`<h1>학습 조건 선택</h1><form id="learn">${filters()}${select('ownerId','문제 제출자 닉네임',[['','전체'],...authors.map(k=>[k,db.users[k]?.nickname||'알 수 없음'])])}${select('count','출제 문제 수',[['5','5문제'],['10','10문제'],['20','20문제']],'5')}<button type="submit">학습 시작</button></form>`);submit('learn',f=>start({...getFilters(f),ownerId:val(f,'ownerId')},Number(val(f,'count'))))}
 async function start(filters,count,retry){if(!uid)throw Error('로그인 후 이용할 수 있습니다.');if(!retry&&![5,10,20].includes(count))throw Error('문제 수는 5개, 10개, 20개 중 선택해 주세요.');const qs=retry?[db.questions[retry]].filter(accessible):shuffle(all().filter(q=>matches(q,filters))).slice(0,count);if(!qs.length)throw Error('선택한 조건에 맞는 문제가 없습니다.');const s={id:id(),userId:uid,filters,questionIds:qs.map(q=>q.id),optionOrders:Object.fromEntries(qs.map(q=>[q.id,shuffle(q.options.map(o=>o.id))])),versions:Object.fromEntries(qs.map(q=>[q.id,q.updatedAt])),requestedCount:count,actualCount:qs.length,status:'active',createdAt:now(),completedAt:null,retry:!!retry};await commit(d=>d.sessions[s.id]=s);run=s.id;quiz();if(qs.length<count)msg('선택한 문제 수보다 등록된 문제가 적어 '+qs.length+'문제만 출제합니다.')}
 function quiz(){const s=db.sessions[run];if(!s||s.userId!==uid)return dashboard();const index=s.questionIds.findIndex(k=>!db.attempts[s.id+'_'+k]);if(index<0)return results(s.id);const key=s.questionIds[index],q=db.questions[key];if(!accessible(q)||q.updatedAt!==s.versions[key]){learning();msg('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.',true);return}show(`<h1>문제 풀이</h1><p>${index+1} / ${s.actualCount} 문제</p><progress value="${index}" max="${s.actualCount}"></progress><article class="card"><h2>${esc(q.text||'이미지 문제')}</h2>${image(q)}<p class="muted">문제 제출자: ${esc(db.users[q.ownerId]?.nickname||'알 수 없음')}</p><form id="answer">${q.type==='mcq'?s.optionOrders[key].map(k=>`<label class="choice"><input type="radio" name="answer" value="${esc(k)}">${esc(q.options.find(o=>o.id===k).text)}</label>`).join(''):field('answer','답안')}<button type="submit">정답 제출</button></form><div id="feedback" aria-live="polite"></div></article>`);submit('answer',async f=>{const answer=val(f,'answer');if(!answer)throw Error(q.type==='mcq'?'정답이라고 생각하는 보기를 선택해 주세요.':'답안을 입력해 주세요.');const currentPage=page;const result=await grade(s.id,key,answer);if(page!==currentPage)return;$('answer').hidden=true;$('feedback').innerHTML=`<h2 class="${result.isCorrect?'correct':'wrong'}">${result.isCorrect?'정답입니다!':'오답입니다. 오답노트에 저장되었습니다.'}</h2><p>정답: ${esc(result.correctAnswer)}</p><p>해설: ${esc(result.explanation||'등록된 해설이 없습니다.')}</p>${image({imagePath:result.explanationImage})}${btn('next',index+1===s.actualCount?'학습 결과':'다음 문제','')}`;click('next',quiz)})}
-async function grade(sid,key,answer){const s=db.sessions[sid],q=db.questions[key],ak=sid+'_'+key;if(!s||s.userId!==uid||!s.questionIds.includes(key))throw Error('해당 학습 기록에 접근할 수 없습니다.');if(!accessible(q)||q.updatedAt!==s.versions[key])throw Error('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.');const a=await readAnswer(key);if(db.attempts[ak])return {...db.attempts[ak],explanationImage:a.explanationImage||null};if(s.questionIds.find(k=>!db.attempts[sid+'_'+k])!==key)throw Error('출제 순서가 올바르지 않습니다.');if(!answer||(q.type==='mcq'&&!q.options.some(o=>o.id===answer)))throw Error('답안을 확인해 주세요.');const isCorrect=q.type==='mcq'?answer===a.correctOptionId:normalize(answer)===normalize(a.correctText);const r={userId:uid,sessionId:sid,questionId:key,submittedAnswer:answer,isCorrect,correctAnswer:answerText(q,a),explanation:a.explanation,explanationImage:a.explanationImage||null,grade:q.grade,subject:q.subject,unit:q.unit,topic:q.topic,submittedAt:now()};await commit(d=>{const {explanationImage,...record}=r;d.attempts[ak]=record;const nk=uid+'_'+key,n=d.wrongNotes[nk];if(!isCorrect)d.wrongNotes[nk]={userId:uid,questionId:key,subject:q.subject,unit:q.unit,topic:q.topic,wrongCount:(n?.wrongCount||0)+1,resolved:false,lastAttemptId:ak,updatedAt:now()};else if(n&&s.retry){n.resolved=true;n.lastAttemptId=ak;n.updatedAt=now()}if(s.questionIds.every(k=>d.attempts[sid+'_'+k])){d.sessions[sid].status='completed';d.sessions[sid].completedAt=now()}});return r}
+async function grade(sid,key,answer){const s=db.sessions[sid],q=db.questions[key],ak=sid+'_'+key;if(!s||s.userId!==uid||!s.questionIds.includes(key))throw Error('해당 학습 기록에 접근할 수 없습니다.');if(!accessible(q)||q.updatedAt!==s.versions[key])throw Error('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.');const a=await readAnswer(key);if(db.attempts[ak])return {...db.attempts[ak],explanationImage:a.explanationImage||null};if(s.questionIds.find(k=>!db.attempts[sid+'_'+k])!==key)throw Error('출제 순서가 올바르지 않습니다.');if(!answer||(q.type==='mcq'&&!q.options.some(o=>o.id===answer)))throw Error('답안을 확인해 주세요.');const normalizeAnswer=q.ownerId===sampleOwnerId?normalizeSampleAnswer:normalize;const isCorrect=q.type==='mcq'?answer===a.correctOptionId:normalizeAnswer(answer)===normalizeAnswer(a.correctText);const r={userId:uid,sessionId:sid,questionId:key,submittedAnswer:answer,isCorrect,correctAnswer:answerText(q,a),explanation:a.explanation,explanationImage:a.explanationImage||null,grade:q.grade,subject:q.subject,unit:q.unit,topic:q.topic,submittedAt:now()};await commit(d=>{const {explanationImage,...record}=r;d.attempts[ak]=record;const nk=uid+'_'+key,n=d.wrongNotes[nk];if(!isCorrect)d.wrongNotes[nk]={userId:uid,questionId:key,subject:q.subject,unit:q.unit,topic:q.topic,wrongCount:(n?.wrongCount||0)+1,resolved:false,lastAttemptId:ak,updatedAt:now()};else if(n&&s.retry){n.resolved=true;n.lastAttemptId=ak;n.updatedAt=now()}if(s.questionIds.every(k=>d.attempts[sid+'_'+k])){d.sessions[sid].status='completed';d.sessions[sid].completedAt=now()}});return r}
 function results(sid){const rows=Object.values(db.sessions).filter(s=>s.userId===uid&&s.status==='completed'&&(!sid||s.id===sid)).sort((a,b)=>b.completedAt.localeCompare(a.completedAt));show(`<h1>학습 결과</h1>${rows.map(s=>{const correct=s.questionIds.filter(k=>db.attempts[s.id+'_'+k]?.isCorrect).length,score=Math.round(correct/s.actualCount*1000)/10;return `<article class="card"><p class="muted">${esc(new Date(s.completedAt).toLocaleString('ko-KR'))}</p><h2>총점 ${score}점</h2><p>전체 ${s.actualCount}문제 · 정답 ${correct}개 · 오답 ${s.actualCount-correct}개</p><p>정답률 ${score}%</p></article>`}).join('')||'<p>저장된 학습 결과가 없습니다.</p>'}${btn('notes','오답노트 이동')}`);click('notes',notes)}
 function notes(){
   const rows=Object.values(db.wrongNotes).filter(n=>n.userId===uid);
@@ -692,6 +695,30 @@ const sampleProblems=[
   {"subject":"사회","topic":"역사 자료","text":"옛날 사람이 직접 쓴 편지로 알 수 있는 내용을 하나 쓰세요.","answer":"당시 사람의 생활이나 생각","explanation":"편지에 남은 표현과 사건을 살펴 당시의 생활이나 생각을 추정할 수 있습니다."},
   {"subject":"사회","topic":"문화유산","text":"한글 창제의 뜻과 글자 원리를 담은 책 이름은 무엇인가요?","answer":"훈민정음","explanation":"훈민정음은 새 문자와 관련된 원리 및 쓰는 방법을 담은 기록입니다."}
 ];
+
+const sampleOwnerId='sample-library';
+
+function addSampleQuestions(target){
+  target.users[sampleOwnerId]={nickname:'샘플 문제'};
+  for(const [index,sample] of sampleProblems.entries()){
+    // Keep IDs stable because saved sessions and wrong notes refer to them.
+    const key='sample-'+(index+1);
+    const options=(sample.options||[]).map((text,i)=>({id:key+'-'+(i+1),text}));
+    const correctOption=options.find(option=>option.text===sample.answer);
+    target.questions[key]={
+      id:key,ownerId:sampleOwnerId,visibility:'public',deleted:false,
+      grade:'공통',subject:sample.subject,unit:'기초 연습',topic:sample.topic,difficulty:'하',
+      type:options.length?'mcq':'short',text:sample.text,options,
+      bookName:'샘플 문제',imagePath:null,createdAt:'2000-01-01T00:00:00.000Z',
+      updatedAt:'2000-01-01T00:00:00.000Z'
+    };
+    target.questionAnswers[key]={
+      ownerId:sampleOwnerId,correctOptionId:correctOption?.id??null,
+      correctText:options.length?null:sample.answer,
+      explanation:sample.explanation,explanationImage:null
+    };
+  }
+}
 
 function sampleProblemsHtml(){
   return ['국어','수학','과학','영어','사회'].map(subject=>{
