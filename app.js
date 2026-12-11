@@ -77,7 +77,7 @@ async function readAnswer(key){
 }
 
 async function logout(){
-  testModeRequested=false;
+  setTestMode(false);
   await readData(supabase.auth.signOut({scope:'local'}));
 }
 
@@ -170,7 +170,7 @@ function completeProfile(userId){
 let adminMode=false;
 
 async function enterAdminMode(){
-  testModeRequested=false;
+  setTestMode(false);
   if(!uid){msg('관리자 계정으로 로그인한 뒤 관리자 모드를 눌러 주세요.');return;}
   if(adminMode){await openAccount(activeUserId);return;}
   const account=uid, version=accountVersion;
@@ -280,7 +280,30 @@ async function initializeSupabase(){
   });
 }
 
-function dashboard(){if(!uid)return auth();const u=db.users[uid];show(`<h1>${esc(u.nickname)}님의 학습 공간</h1><p>${u.role==='teacher'?'선생님':'학생'} 대시보드</p><div class="grid">${[['mine','개인 문제은행','나만의 문제 등록 및 관리'],['public','공개 문제은행','공개 문제 검색 및 복제'],['learn','문제 풀기','조건별 랜덤 학습'],['wrong','오답노트','틀린 문제 다시 풀기'],['results','학습 결과','저장된 학습 기록']].map(([k,t,d])=>`<article class="card"><h2>${t}</h2><p>${d}</p>${btn(k,'열기')}</article>`).join('')}</div>`);click('mine',()=>bank(false));click('public',()=>bank(true));click('learn',learning);click('wrong',notes);click('results',results)}
+const learningMenu=[
+  ['mine','개인 문제은행','나만의 문제 등록 및 관리',()=>bank(false)],
+  ['public','공개 문제은행','공개 문제 검색 및 복제',()=>bank(true)],
+  ['learn','문제 풀기','조건별 랜덤 학습',learning],
+  ['wrong','오답노트','틀린 문제 다시 풀기',notes],
+  ['results','학습 결과','저장된 학습 기록',results]
+];
+
+function learningMenuHtml(){
+  return `<div class="grid">${learningMenu.map(([key,title,description])=>
+    `<article class="card"><h2>${title}</h2><p>${description}</p>${btn(key,'열기')}</article>`
+  ).join('')}</div>`;
+}
+
+function bindLearningMenu(){
+  for(const [key,,,action] of learningMenu)click(key,action);
+}
+
+function dashboard(){
+  if(!uid)return auth();
+  const user=db.users[uid];
+  show(`<h1>${esc(user.nickname)}님의 학습 공간</h1><p>${user.role==='teacher'?'선생님':'학생'} 대시보드</p>${learningMenuHtml()}`);
+  bindLearningMenu();
+}
 const accessible=q=>!!uid&&q&&!q.deleted&&(q.ownerId===uid||q.visibility==='public');
 const own=q=>!!uid&&q&&!q.deleted&&(adminMode||q.ownerId===uid);
 const all=()=>Object.values(db.questions).filter(accessible);
@@ -633,7 +656,8 @@ async function openTestCatalog(){
     const questions=rows.map(row=>row.data);
     show(`
       <h1>테스트모드</h1>
-      <p>${admin?'전체 문제를 읽기 전용으로 볼 수 있습니다.':'내 문제와 공개 문제를 읽기 전용으로 볼 수 있습니다.'}</p>
+      <p>${admin?'학습 기능을 이용하거나 전체 등록 문제를 둘러볼 수 있습니다.':'학습 기능을 이용하거나 내 문제와 공개 문제를 둘러볼 수 있습니다.'}</p>
+      ${learningMenuHtml()}
       <h2>샘플 문제</h2>
       ${sampleProblems.map((q,i)=>`<article class="card">
         <p class="muted">${esc(q.subject)} · ${esc(q.topic)}</p>
@@ -649,6 +673,7 @@ async function openTestCatalog(){
         ${q.options?.length?`<ol>${q.options.map(option=>`<li>${esc(option.text)}</li>`).join('')}</ol>`:''}
       </article>`).join(''):'<p>표시할 등록 문제가 없습니다.</p>'}
     `);
+    bindLearningMenu();
   }catch(error){
     if(account!==uid||version!==accountVersion||page!==catalogPage)return;
     show(`<h1>테스트모드</h1><p>문제 목록을 불러오지 못했습니다.</p>${btn('retryTestCatalog','다시 시도')}`);
@@ -659,7 +684,9 @@ async function openTestCatalog(){
 
 function enterTestMode(){
   if(!supabase){msg('서비스 연결이 끝난 뒤 다시 시도해 주세요.',true);return;}
-  testModeRequested=true;
+  setTestMode(!testModeRequested);
+  if(adminMode&&uid)return openAccount(uid);
+  if(!testModeRequested)return uid?dashboard():auth();
   if(uid)return openTestCatalog();
   if(activeUserId){msg('계정 설정을 완료하면 테스트모드가 열립니다.');return;}
   auth();
@@ -672,8 +699,13 @@ testModeButton.textContent='테스트모드';
 $('adminMode').before(testModeButton);
 testModeButton.onclick=guard(enterTestMode);
 
+function setTestMode(active){
+  testModeRequested=active;
+  testModeButton.textContent=active?'테스트모드 나가기':'테스트모드';
+}
+
 function goHome(){
-  testModeRequested=false;
+  if(testModeRequested&&uid)return openTestCatalog();
   if(adminMode)adminDashboard();
   else dashboard();
 }
