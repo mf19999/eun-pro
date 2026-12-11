@@ -1424,21 +1424,37 @@ const backgroundThemes=[
   ['sky','하늘색'],['mint','민트색'],['lavender','연보라색'],['peach','복숭아색'],['cream','크림색']
 ];
 const themeStorageKey='eun-pro-background-theme';
-const themeLabel=document.createElement('label');
-themeLabel.className='background-theme';
-themeLabel.textContent='배경색';
-const themeSelect=document.createElement('select');
-for(const [value,label] of backgroundThemes)themeSelect.add(new Option(label,value));
-themeLabel.append(themeSelect);
-$('nav').append(themeLabel);
+let selectedTheme='sky';
 try{
   const savedTheme=localStorage.getItem(themeStorageKey);
-  if(backgroundThemes.some(([value])=>value===savedTheme))themeSelect.value=savedTheme;
-}catch{/* The control still works if browser storage is unavailable. */}
-document.body.dataset.theme=themeSelect.value;
-themeSelect.onchange=()=>{
-  document.body.dataset.theme=themeSelect.value;
-  try{localStorage.setItem(themeStorageKey,themeSelect.value);}
+  if(backgroundThemes.some(([value])=>value===savedTheme))selectedTheme=savedTheme;
+}catch{/* The palette still works if browser storage is unavailable. */}
+
+const themePalette=document.createElement('fieldset');
+themePalette.className='background-palette';
+themePalette.setAttribute('aria-label','배경색');
+for(const [value,name] of backgroundThemes){
+  const swatch=document.createElement('label');
+  swatch.dataset.theme=value;
+  swatch.title=name;
+  const radio=document.createElement('input');
+  radio.type='radio';
+  radio.name='background-theme';
+  radio.value=value;
+  radio.checked=value===selectedTheme;
+  radio.setAttribute('aria-label',name);
+  const chip=document.createElement('span');
+  chip.setAttribute('aria-hidden','true');
+  swatch.append(radio,chip);
+  themePalette.append(swatch);
+}
+$('nav').append(themePalette);
+document.body.dataset.theme=selectedTheme;
+themePalette.onchange=event=>{
+  const value=event.target.value;
+  if(!backgroundThemes.some(([theme])=>theme===value))return;
+  document.body.dataset.theme=value;
+  try{localStorage.setItem(themeStorageKey,value);}
   catch{/* Keep the current color for this page. */}
 };
 
