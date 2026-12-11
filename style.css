@@ -132,3 +132,28 @@
   width: auto;
   margin-right: 6px;
 }
+
+body[data-theme="mint"] { background-color: #edf8f1; }
+body[data-theme="lavender"] { background-color: #f3effb; }
+body[data-theme="peach"] { background-color: #fff0e9; }
+body[data-theme="cream"] { background-color: #fff8e4; }
+
+#nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.background-theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.background-theme select {
+  width: auto;
+  padding: 6px;
+  font-size: 14px;
+}
