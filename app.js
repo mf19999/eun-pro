@@ -85,7 +85,7 @@ async function logout(){
 const id=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const msg=(s='',error=false)=>{$('message').textContent=s;$('message').className=error?'error':''};
-function show(html){closeProblemCamera?.();page++;screen.innerHTML=html;$('home').hidden=!uid;$('logout').hidden=!uid;msg()}
+function show(html){closeProblemCamera?.();closePdfImport?.();page++;screen.innerHTML=html;$('home').hidden=!uid;$('logout').hidden=!uid;msg()}
 function guard(fn){return async(...args)=>{try{await fn(...args)}catch(e){msg(authError(e),true)}}}
 function click(name,fn){$(name).onclick=guard(fn)}
 function submit(name,fn){$(name).onsubmit=guard(async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('[type=submit]');if(b.disabled)return;b.disabled=true;try{await fn(new FormData(f))}finally{b.disabled=false}})}
@@ -414,6 +414,255 @@ function openProblemCamera(onPhoto,openNativePicker){
   void startCamera();
 }
 
+const PDFJS_ROOT='https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624';
+let closePdfImport;
+
+function cropPdfCanvas(source,area){
+  const cropped=document.createElement('canvas');
+  cropped.width=Math.max(1,Math.round(area.width));
+  cropped.height=Math.max(1,Math.round(area.height));
+  cropped.getContext('2d').drawImage(source,area.x,area.y,area.width,area.height,0,0,cropped.width,cropped.height);
+  return cropped;
+}
+
+function pdfTextInArea(items,viewport,area){
+  const fragments=[];
+  for(const item of items){
+    const value=item.str?.trim();
+    if(!value)continue;
+    const [x,baseline]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+    const height=Math.max(item.height*viewport.scale,1);
+    const width=Math.max(item.width*viewport.scale,1);
+    if(x+width/2<area.x||x+width/2>area.x+area.width||baseline-height/2<area.y||baseline-height/2>area.y+area.height)continue;
+    fragments.push({value,x,y:baseline,height,width});
+  }
+  fragments.sort((a,b)=>a.y-b.y||a.x-b.x);
+  const lines=[];
+  for(const fragment of fragments){
+    const line=lines.at(-1);
+    if(line&&Math.abs(line.y-fragment.y)<Math.max(3,fragment.height*0.3))line.entries.push(fragment);
+    else lines.push({y:fragment.y,entries:[fragment]});
+  }
+  return {
+    text:lines.map(line=>line.entries.sort((a,b)=>a.x-b.x).map(entry=>entry.value).join(' ')).join('\n'),
+    markers:fragments.filter(item=>/^[①②③④⑤]$/.test(item.value)).map(item=>({
+      number:'①②③④⑤'.indexOf(item.value)+1,
+      x:item.x-area.x,y:item.y-item.height-area.y,height:item.height
+    }))
+  };
+}
+
+function pdfChoiceAreas(markers,width,height){
+  if(markers.length!==5)return null;
+  const groups=[];
+  for(const marker of [...markers].sort((a,b)=>a.y-b.y||a.x-b.x)){
+    const row=groups.at(-1);
+    if(row&&Math.abs(row[0].y-marker.y)<=Math.max(marker.height*0.65,12))row.push(marker);
+    else groups.push([marker]);
+  }
+  const ordered=groups.flatMap(row=>row.sort((a,b)=>a.x-b.x));
+  if(ordered.some((marker,index)=>marker.number!==index+1))return null;
+  const areas=[];
+  for(const [rowIndex,row] of groups.entries()){
+    const top=Math.max(0,Math.floor(Math.min(...row.map(item=>item.y))-5));
+    const nextRow=groups[rowIndex+1];
+    const bottom=nextRow?Math.max(0,Math.floor(Math.min(...nextRow.map(item=>item.y))-5)):height;
+    for(const [column,marker] of row.entries()){
+      const left=Math.max(0,Math.floor(marker.x-5));
+      const right=row[column+1]?Math.floor(row[column+1].x-5):width;
+      if(right-left<45||bottom-top<35)return null;
+      areas.push({x:left,y:top,width:right-left,height:bottom-top});
+    }
+  }
+  return areas;
+}
+
+async function readPdfProblem(canvas,items,viewport,area){
+  const crop=cropPdfCanvas(canvas,area);
+  const imagePath=crop.toDataURL('image/jpeg',0.91);
+  let {text,markers}=pdfTextInArea(items,viewport,area);
+  let confidence=100;
+  if(text.replace(/\s/g,'').length<12){
+    try{
+      const recognized=await readPhotoText(imagePath,true);
+      text=recognized.text;
+      markers=recognized.markers;
+      confidence=recognized.confidence;
+    }catch{
+      confidence=0;
+    }
+  }
+  const options=splitOcrChoices(text);
+  const areas=pdfChoiceAreas(markers,crop.width,crop.height);
+  const diagramLayout=areas?.some(area=>area.height>Math.max(90,markers[0].height*3));
+  if(options&&!diagramLayout)return {text:options.stem,options:options.options,imagePath,confidence};
+  if(!areas)return {text,imagePath,confidence};
+  const firstMarker=text.search(/[①②③④⑤]/u);
+  const stem=(firstMarker<0?text:text.slice(0,firstMarker)).trim();
+  const stemHeight=areas[0].y;
+  return {
+    text:options?.stem||stem,
+    options:options?.options,
+    imagePath:stemHeight>35?cropPdfCanvas(crop,{x:0,y:0,width:crop.width,height:stemHeight}).toDataURL('image/jpeg',0.91):imagePath,
+    optionImages:areas.map(bounds=>cropPdfCanvas(crop,bounds).toDataURL('image/jpeg',0.90)),
+    confidence
+  };
+}
+
+function openPdfQuestionImporter(setProblem,setImage){
+  if(closePdfImport)return;
+  const dialog=document.createElement('dialog');
+  dialog.className='pdf-import-dialog';
+  dialog.setAttribute('aria-label','PDF에서 문제 가져오기');
+  dialog.innerHTML=
+    '<h2>PDF에서 문제 가져오기</h2>'+
+    '<label>PDF 파일<input type="file" accept=".pdf,application/pdf" data-file></label>'+
+    '<label>페이지<select data-page disabled></select></label>'+
+    '<p role="status">PDF 파일을 선택해 주세요.</p>'+
+    '<div class="pdf-page-preview" hidden><canvas aria-label="PDF 페이지 미리보기"></canvas><div class="pdf-page-selection" hidden></div></div>'+
+    '<div class="actions">'+
+    '<button type="button" data-import disabled>문제와 보기 읽기</button>'+
+    '<button type="button" class="secondary" data-clear disabled>범위 지우기</button>'+
+    '<button type="button" class="secondary" data-close>닫기</button>'+
+    '</div>'+
+    '<label>자른 그림 넣을 곳<select data-target><option value="question">문제 이미지</option>'+
+    Array.from({length:5},(_,i)=>'<option value="'+i+'">보기 '+(i+1)+'</option>').join('')+
+    '</select></label><button type="button" class="secondary" data-attach disabled>선택 범위 그림 넣기</button>';
+  const fileInput=dialog.querySelector('[data-file]'), pagePicker=dialog.querySelector('[data-page]');
+  const status=dialog.querySelector('[role=status]'), preview=dialog.querySelector('.pdf-page-preview');
+  const canvas=dialog.querySelector('canvas'), selectionBox=dialog.querySelector('.pdf-page-selection');
+  const importButton=dialog.querySelector('[data-import]'), clearButton=dialog.querySelector('[data-clear]');
+  const attach=dialog.querySelector('[data-attach]'), target=dialog.querySelector('[data-target]');
+  let pdfTask, pdf, viewport, items, selection, dragStart;
+  let busy=false, closed=false, pageReady=false;
+
+  function controls(){
+    fileInput.disabled=busy;
+    pagePicker.disabled=busy||!pdf;
+    importButton.disabled=busy||!pageReady;
+    clearButton.disabled=busy||!selection;
+    attach.disabled=busy||!selection;
+  }
+  function close(){
+    if(closed)return;
+    closed=true;
+    closePdfImport=null;
+    dialog.remove();
+    void pdfTask?.destroy().catch(()=>{});
+  }
+  closePdfImport=close;
+  dialog.addEventListener('close',close,{once:true});
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  screen.append(dialog);
+  dialog.showModal();
+
+  function updateSelection(area){
+    selection=area;
+    selectionBox.hidden=!area;
+    if(area){
+      selectionBox.style.left=area.x/canvas.width*100+'%';
+      selectionBox.style.top=area.y/canvas.height*100+'%';
+      selectionBox.style.width=area.width/canvas.width*100+'%';
+      selectionBox.style.height=area.height/canvas.height*100+'%';
+    }
+    controls();
+  }
+  function pointerPosition(event){
+    const rect=canvas.getBoundingClientRect();
+    return {
+      x:Math.max(0,Math.min(canvas.width,(event.clientX-rect.left)*canvas.width/rect.width)),
+      y:Math.max(0,Math.min(canvas.height,(event.clientY-rect.top)*canvas.height/rect.height))
+    };
+  }
+  canvas.onpointerdown=event=>{
+    if(!pageReady||busy||event.button!==0)return;
+    dragStart=pointerPosition(event);
+    canvas.setPointerCapture(event.pointerId);
+    updateSelection(null);
+  };
+  canvas.onpointermove=event=>{
+    if(!dragStart)return;
+    const end=pointerPosition(event);
+    updateSelection({
+      x:Math.min(dragStart.x,end.x),y:Math.min(dragStart.y,end.y),
+      width:Math.abs(dragStart.x-end.x),height:Math.abs(dragStart.y-end.y)
+    });
+  };
+  canvas.onpointerup=event=>{
+    canvas.onpointermove(event);
+    dragStart=null;
+    if(selection&&(selection.width<12||selection.height<12))updateSelection(null);
+  };
+  canvas.onpointercancel=()=>{dragStart=null;updateSelection(null);};
+  clearButton.onclick=()=>updateSelection(null);
+
+  async function renderPage(){
+    pageReady=false;
+    preview.hidden=true;
+    updateSelection(null);
+    const pdfPage=await pdf.getPage(Number(pagePicker.value));
+    try{
+      const original=pdfPage.getViewport({scale:1});
+      viewport=pdfPage.getViewport({scale:2200/Math.max(original.width,original.height)});
+      canvas.width=Math.ceil(viewport.width);
+      canvas.height=Math.ceil(viewport.height);
+      await pdfPage.render({canvas,canvasContext:canvas.getContext('2d'),viewport}).promise;
+      items=(await pdfPage.getTextContent()).items;
+      if(closed)return;
+      pageReady=true;
+      preview.hidden=false;
+      status.textContent='문제 한 개를 둘러싸도록 드래그해 주세요. 페이지에 문제가 하나면 전체 페이지를 읽을 수 있습니다.';
+    }finally{pdfPage.cleanup();}
+  }
+
+  async function task(action){
+    if(busy)return;
+    busy=true;
+    controls();
+    try{await action();}
+    catch(error){if(!closed)status.textContent=error.name==='PasswordException'?'암호로 보호된 PDF입니다. 암호가 없는 파일을 선택해 주세요.':error.message||'PDF를 처리하지 못했습니다.';}
+    finally{busy=false;if(!closed)controls();}
+  }
+
+  fileInput.onchange=()=>task(async()=>{
+    const file=fileInput.files[0];
+    if(!file)return;
+    fileInput.value='';
+    if(!/\.pdf$/i.test(file.name)||file.size>30*1024*1024)throw Error('30MB 이하의 PDF 파일을 선택해 주세요.');
+    await pdfTask?.destroy();
+    pdf=null;
+    pageReady=false;
+    preview.hidden=true;
+    updateSelection(null);
+    status.textContent='PDF를 여는 중입니다.';
+    const [engine,data]=await Promise.all([import(PDFJS_ROOT+'/legacy/build/pdf.min.mjs'),file.arrayBuffer()]);
+    if(closed)return;
+    engine.GlobalWorkerOptions.workerSrc=PDFJS_ROOT+'/legacy/build/pdf.worker.min.mjs';
+    pdfTask=engine.getDocument({data:new Uint8Array(data),isEvalSupported:false,cMapUrl:PDFJS_ROOT+'/cmaps/',cMapPacked:true,standardFontDataUrl:PDFJS_ROOT+'/standard_fonts/',wasmUrl:PDFJS_ROOT+'/wasm/'});
+    pdf=await pdfTask.promise;
+    if(closed)return;
+    pagePicker.replaceChildren(...Array.from({length:pdf.numPages},(_,i)=>new Option((i+1)+'페이지',String(i+1))));
+    await renderPage();
+  });
+  pagePicker.onchange=()=>task(renderPage);
+  importButton.onclick=()=>task(async()=>{
+    const area=selection??{x:0,y:0,width:canvas.width,height:canvas.height};
+    status.textContent='문제와 보기를 읽는 중입니다.';
+    const result=await readPdfProblem(canvas,items,viewport,area);
+    if(closed)return;
+    if(setProblem(result))close();
+    else status.textContent='가져오기를 취소했습니다.';
+  });
+  attach.onclick=()=>task(async()=>{
+    if(!selection)return;
+    const source=cropPdfCanvas(canvas,selection).toDataURL('image/jpeg',0.91);
+    if(setImage(target.value,source)){
+      status.textContent='선택한 그림을 첨부했습니다. 같은 페이지에서 다른 그림도 선택할 수 있습니다.';
+      updateSelection(null);
+    }
+  });
+}
+
 function splitOcrChoices(text){
   // Circled markers may appear inline, while ordinary markers must start a line.
   const markers=[...text.matchAll(/([①②③④⑤])|^[ \t]*(?:[（(]([1-5])[）)]|([1-5])[）)]|([1-5])[.．、:：](?=[ \t\r\n]))/gm)];
@@ -428,12 +677,66 @@ function splitOcrChoices(text){
 
 function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;
 const optionImages=Array.from({length:5},(_,i)=>q.options?.[i]?.imagePath||null);
-show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option></select></label><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진에서 읽은 글은 문제 내용에 들어갑니다. 객관식은 보기 번호를 읽어 보기 칸을 채웁니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><div id="mcq">${optionImages.map((source,i)=>`<div class="option-editor">
+show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option><option value="pdf">PDF 파일 읽기</option></select></label><div id="pdfImportTools" class="actions" hidden>${btn('openPdfImport','PDF 파일 선택')}</div><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진에서 읽은 글은 문제 내용에 들어갑니다. 객관식은 보기 번호를 읽어 보기 칸을 채웁니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><div id="mcq">${optionImages.map((source,i)=>`<div class="option-editor">
   ${field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)}
   <label>보기 ${i+1} 이미지<input id="option-image-${i}" type="file" accept="image/jpeg,image/png,image/webp"></label>
   <div id="option-preview-${i}">${optionImage({imagePath:source},i)}</div>
   <button type="button" class="secondary" id="option-remove-${i}"${source?'':' hidden'}>보기 ${i+1} 이미지 삭제</button>
-</div>`).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{$('scanPanel').hidden=mode.value!=='scan'};click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{
+</div>`).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{
+  $('scanPanel').hidden=mode.value!=='scan';
+  $('pdfImportTools').hidden=mode.value!=='pdf';
+};
+function attachPdfEditorImage(target,source,confirmReplace=true){
+  if(target==='question'){
+    if(confirmReplace&&pic&&!confirm('기존 문제 이미지를 선택한 PDF 영역으로 바꿀까요?'))return false;
+    pic=source;
+    invalid=false;
+    $('preview').innerHTML=image({imagePath:pic});
+    return true;
+  }
+  const index=Number(target);
+  if(confirmReplace&&optionImages[index]&&!confirm('기존 보기 이미지를 선택한 PDF 영역으로 바꿀까요?'))return false;
+  type.value='mcq';
+  toggle();
+  optionImages[index]=source;
+  $('option-preview-'+index).innerHTML=optionImage({imagePath:source},index);
+  $('option-remove-'+index).hidden=false;
+  $('edit').elements.correct.value='';
+  return true;
+}
+click('openPdfImport',()=>{
+  if(pending)return;
+  openPdfQuestionImporter(result=>{
+    if(!active())return false;
+    const fields=$('edit').elements;
+    const hasChoices=!!(result.options||result.optionImages);
+    const overwritesChoices=hasChoices&&optionImages.some((source,i)=>source||fields['o'+i].value.trim());
+    if((pic||(result.text&&fields.text.value.trim())||overwritesChoices)&&
+      !confirm('기존 문제 내용이나 이미지를 PDF에서 가져온 내용으로 바꿀까요?'))return false;
+    if(result.text)fields.text.value=result.text;
+    attachPdfEditorImage('question',result.imagePath,false);
+    if(hasChoices){
+      type.value='mcq';
+      toggle();
+      for(let i=0;i<5;i++){
+        fields['o'+i].value=result.options?.[i]||'';
+        const source=result.optionImages?.[i];
+        if(source)attachPdfEditorImage(String(i),source,false);
+        else{
+          optionImages[i]=null;
+          $('option-preview-'+i).innerHTML='';
+          $('option-remove-'+i).hidden=true;
+        }
+      }
+      fields.correct.value='';
+    }
+    let message=hasChoices?'PDF의 문제 내용과 보기 5개를 가져왔습니다.':'PDF에서 읽은 내용과 선택 영역의 이미지를 가져왔습니다.';
+    if(result.confidence<75)message+=' 인식된 글을 원본과 비교해 주세요.';
+    msg(message);
+    return true;
+  },(target,source)=>active()&&attachPdfEditorImage(target,source));
+});
+click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{
   if(pending)return;
   if(!scanSource)throw Error('먼저 문제 사진을 선택해 주세요.');
   const textField=$('edit').elements.text;
@@ -934,7 +1237,7 @@ function boostOcrContrast(canvas){
   context.putImageData(pixels,0,0);
 }
 
-async function readPhotoText(photo){
+async function readPhotoText(photo,includeMarkers=false){
   const {createWorker}=await loadOcrLibrary();
   let worker;
   try{
@@ -947,11 +1250,11 @@ async function readPhotoText(photo){
     // A single question is usually one block. Retry with automatic layout
     // and the original colors when the first pass is uncertain.
     await worker.setParameters({tessedit_pageseg_mode:'6'});
-    const first=(await worker.recognize(prepared)).data;
+    const first=(await worker.recognize(prepared,{},includeMarkers?{blocks:true}:undefined)).data;
     let best=first;
     if(first.confidence<75||!first.text.trim()){
       await worker.setParameters({tessedit_pageseg_mode:'3'});
-      const alternate=(await worker.recognize(prepareOcrCanvas(image))).data;
+      const alternate=(await worker.recognize(prepareOcrCanvas(image),{},includeMarkers?{blocks:true}:undefined)).data;
       const firstLength=first.text.replace(/\s/g,'').length;
       const alternateLength=alternate.text.replace(/\s/g,'').length;
       if(alternateLength&&(!firstLength||
@@ -959,7 +1262,21 @@ async function readPhotoText(photo){
         best=alternate;
       }
     }
-    return {text:best.text.trim(),confidence:best.confidence};
+    const markers=[];
+    if(includeMarkers){
+      const words=(best.blocks||[]).flatMap(block=>
+        (block.paragraphs||[]).flatMap(paragraph=>
+          (paragraph.lines||[]).flatMap(line=>line.words||[])));
+      const scaleX=image.naturalWidth/(prepared.width-48);
+      const scaleY=image.naturalHeight/(prepared.height-48);
+      for(const word of words){
+        const symbol=word.text.trim().match(/^[①②③④⑤]/)?.[0];
+        if(!symbol||!word.bbox)continue;
+        markers.push({number:'①②③④⑤'.indexOf(symbol)+1,x:(word.bbox.x0-24)*scaleX,
+          y:(word.bbox.y0-24)*scaleY,height:(word.bbox.y1-word.bbox.y0)*scaleY});
+      }
+    }
+    return {text:best.text.trim(),confidence:best.confidence,markers};
   }catch{
     throw Error('사진에서 글자를 읽지 못했습니다. 인터넷 연결과 사진 상태를 확인해 주세요.');
   }finally{
