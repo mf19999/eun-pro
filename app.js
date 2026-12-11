@@ -640,8 +640,72 @@ const sampleProblems=[
   {subject:'과학',topic:'물의 상태 변화',text:'물이 수증기로 상태가 바뀌는 현상은 무엇인가요?',options:['응결','기화','융해','응고','승화'],answer:'기화',explanation:'액체가 기체로 바뀌는 현상을 기화라고 합니다.'},
   {subject:'영어',topic:'현재시제',text:'빈칸에 들어갈 말을 고르세요. She ___ to school every day.',options:['go','goes','going','gone','to go'],answer:'goes',explanation:'현재시제에서 주어가 3인칭 단수 She이므로 go에 -es를 붙입니다.'},
   {subject:'국어',topic:'품사',text:'“아주 빠르게 달린다”에서 ‘아주’의 품사는 무엇인가요?',answer:'부사',explanation:'‘아주’는 뒤의 ‘빠르게’를 꾸며 그 정도를 나타냅니다.'},
-  {subject:'사회',topic:'지도 읽기',text:'축척이 1:10,000인 지도에서 두 지점의 거리가 2 cm입니다. 실제 거리는 몇 m인가요?',answer:'200 m',explanation:'2 cm × 10,000 = 20,000 cm이고, 이는 200 m입니다.'}
+  {subject:'사회',topic:'지도 읽기',text:'축척이 1:10,000인 지도에서 두 지점의 거리가 2 cm입니다. 실제 거리는 몇 m인가요?',answer:'200 m',explanation:'2 cm × 10,000 = 20,000 cm이고, 이는 200 m입니다.'},
+  {"subject":"국어","topic":"문장 부호","text":"직접 질문하는 문장 끝에 쓰는 문장 부호는 무엇인가요?","answer":"물음표(?)","explanation":"질문을 나타내는 문장 끝에는 물음표를 씁니다."},
+  {"subject":"국어","topic":"주어와 서술어","text":"‘고양이가 창가에서 잔다.’에서 주어는 무엇인가요?","answer":"고양이가","explanation":"‘고양이가’는 ‘잔다’라는 행동을 하는 대상을 나타냅니다."},
+  {"subject":"국어","topic":"동의어","text":"‘기쁘다’와 뜻이 비슷한 말을 하나 쓰세요.","answer":"즐겁다","explanation":"‘기쁘다’와 ‘즐겁다’는 모두 좋은 감정을 나타냅니다."},
+  {"subject":"국어","topic":"반의어","text":"‘넓다’와 뜻이 반대인 말은 무엇인가요?","answer":"좁다","explanation":"‘좁다’는 공간이나 범위가 작다는 뜻입니다."},
+  {"subject":"국어","topic":"맞춤법","text":"‘몇 일’과 ‘며칠’ 중 올바른 표기를 고르세요.","answer":"며칠","explanation":"날짜나 날의 수를 물을 때는 ‘며칠’로 씁니다."},
+  {"subject":"국어","topic":"접속 표현","text":"‘비가 왔다. ___ 운동장에 물이 고였다.’에 어울리는 말을 쓰세요.","answer":"그래서","explanation":"앞 문장이 원인, 뒤 문장이 결과이므로 ‘그래서’가 어울립니다."},
+  {"subject":"국어","topic":"비유","text":"‘구름이 솜사탕처럼 떠 있다’에서 구름을 빗댄 대상은 무엇인가요?","answer":"솜사탕","explanation":"‘처럼’ 앞의 ‘솜사탕’은 구름의 모양을 빗댄 대상입니다."},
+  {"subject":"국어","topic":"시간 순서","text":"‘맨 처음’, ‘마지막으로’, ‘그다음’을 시간 순서대로 배열하세요.","answer":"맨 처음 → 그다음 → 마지막으로","explanation":"처음에 일어난 일부터 끝에 일어난 일까지 차례로 놓습니다."},
+  {"subject":"국어","topic":"중심 내용","text":"‘도서관에서는 작은 목소리로 이야기한다. 책을 다 읽으면 제자리에 둔다.’의 중심 내용은 무엇인가요?","answer":"도서관에서 지켜야 할 예절","explanation":"작은 목소리 사용과 책 정리는 모두 도서관 예절에 해당합니다."},
+  {"subject":"국어","topic":"사실과 의견","text":"‘우리 반 학생은 25명이다.’와 ‘우리 반이 가장 즐겁다.’ 중 의견인 문장은 무엇인가요?","answer":"우리 반이 가장 즐겁다.","explanation":"‘가장 즐겁다’에는 말하는 사람의 판단이 담겨 있습니다."},
+  {"subject":"수학","topic":"자연수의 곱셈","text":"24 × 15를 계산하세요.","answer":"360","explanation":"24 × (10 + 5) = 240 + 120 = 360입니다."},
+  {"subject":"수학","topic":"나눗셈과 나머지","text":"사탕 29개를 4명에게 똑같이 나누면 한 명당 몇 개를 받고 몇 개가 남나요?","answer":"7개씩 받고 1개가 남습니다.","explanation":"4 × 7 = 28이고 29 − 28 = 1입니다."},
+  {"subject":"수학","topic":"소수의 뺄셈","text":"3.7 − 1.85를 계산하세요.","answer":"1.85","explanation":"3.70에서 1.85를 빼면 1.85입니다."},
+  {"subject":"수학","topic":"분수의 크기","text":"2/3와 3/5 중 더 큰 분수는 무엇인가요?","answer":"2/3","explanation":"분모를 15로 맞추면 10/15와 9/15가 됩니다."},
+  {"subject":"수학","topic":"백분율","text":"20,000원짜리 물건을 15% 할인하면 얼마인가요?","answer":"17,000원","explanation":"할인액은 20,000 × 0.15 = 3,000원입니다."},
+  {"subject":"수학","topic":"직사각형의 둘레","text":"가로 8 cm, 세로 5 cm인 직사각형의 둘레를 구하세요.","answer":"26 cm","explanation":"(8 + 5) × 2 = 26 cm입니다."},
+  {"subject":"수학","topic":"삼각형의 넓이","text":"밑변 10 cm, 높이 6 cm인 삼각형의 넓이를 구하세요.","answer":"30 cm²","explanation":"밑변 × 높이 ÷ 2 = 10 × 6 ÷ 2 = 30입니다."},
+  {"subject":"수학","topic":"평균","text":"세 번의 점수가 70점, 80점, 90점입니다. 평균은 몇 점인가요?","answer":"80점","explanation":"(70 + 80 + 90) ÷ 3 = 80점입니다."},
+  {"subject":"수학","topic":"시간 계산","text":"오전 9시 45분에 시작해 50분이 지나면 몇 시 몇 분인가요?","answer":"오전 10시 35분","explanation":"15분 후에 오전 10시가 되고 35분이 더 지납니다."},
+  {"subject":"수학","topic":"일차방정식","text":"3x + 4 = 19일 때 x를 구하세요.","answer":"5","explanation":"양변에서 4를 빼면 3x = 15이고, 양변을 3으로 나누면 x = 5입니다."},
+  {"subject":"과학","topic":"태양계","text":"태양계에서 스스로 빛을 내는 중심 천체는 무엇인가요?","answer":"태양","explanation":"태양은 별이며, 행성은 태양빛을 반사합니다."},
+  {"subject":"과학","topic":"지구의 자전","text":"낮과 밤이 번갈아 나타나는 주된 이유는 무엇인가요?","answer":"지구의 자전","explanation":"지구가 자전하면서 한 지역이 태양을 향할 때는 낮, 반대쪽으로 돌아갈 때는 밤이 됩니다."},
+  {"subject":"과학","topic":"자석","text":"자석의 N극과 S극을 가까이하면 어떤 힘이 작용하나요?","answer":"서로 끌어당기는 힘","explanation":"서로 다른 극은 끌어당기고 같은 극은 밀어냅니다."},
+  {"subject":"과학","topic":"식물의 뿌리","text":"식물에서 물과 무기 양분을 주로 흡수하는 부분은 어디인가요?","answer":"뿌리","explanation":"뿌리는 흙 속에서 물과 무기 양분을 흡수합니다."},
+  {"subject":"과학","topic":"광합성","text":"식물이 광합성에 사용하는 에너지는 어디에서 오나요?","answer":"빛","explanation":"식물은 빛 에너지를 이용해 양분을 만듭니다."},
+  {"subject":"과학","topic":"응결","text":"차가운 컵 겉에 물방울이 맺히는 현상은 무엇인가요?","answer":"응결","explanation":"공기 중 수증기가 차가워지면서 액체 물로 바뀝니다."},
+  {"subject":"과학","topic":"혼합물의 분리","text":"물과 큰 모래 알갱이가 섞여 있을 때 모래를 분리하는 방법을 하나 쓰세요.","answer":"거름종이로 거르기","explanation":"물은 거름종이를 통과하고 큰 모래 알갱이는 남습니다."},
+  {"subject":"과학","topic":"전기 회로","text":"전구와 전지를 잇는 회로 중간이 끊어지면 전구는 어떻게 되나요?","answer":"꺼집니다.","explanation":"회로가 끊어지면 전류가 흐를 수 없습니다."},
+  {"subject":"과학","topic":"소리","text":"기타 줄을 뜯었을 때 소리를 만드는 줄의 움직임을 무엇이라고 하나요?","answer":"진동","explanation":"기타 줄이 빠르게 떨며 주변 공기를 진동시킵니다."},
+  {"subject":"과학","topic":"먹이 관계","text":"풀이 있는 곳에서 메뚜기가 풀을 먹고 개구리가 메뚜기를 먹습니다. 생산자는 무엇인가요?","answer":"풀","explanation":"풀은 광합성으로 스스로 양분을 만듭니다."},
+  {"subject":"영어","topic":"be동사","text":"빈칸을 채우세요. I ___ a student.","answer":"am","explanation":"주어가 I일 때 현재형 be동사는 am입니다."},
+  {"subject":"영어","topic":"복수형","text":"child의 복수형을 쓰세요.","answer":"children","explanation":"child는 복수형이 규칙적으로 -s를 붙이는 단어가 아닙니다."},
+  {"subject":"영어","topic":"과거형","text":"빈칸을 채우세요. We ___ soccer yesterday. (play)","answer":"played","explanation":"yesterday가 과거를 나타내므로 play의 과거형 played를 씁니다."},
+  {"subject":"영어","topic":"부정문","text":"‘He likes milk.’를 부정문으로 바꾸세요.","answer":"He does not like milk.","explanation":"does not 뒤에는 동사원형 like를 씁니다."},
+  {"subject":"영어","topic":"장소 전치사","text":"‘책상 아래에’라는 뜻이 되도록 빈칸을 채우세요. ___ the desk","answer":"under","explanation":"under는 어떤 물체의 아래쪽에 있음을 나타냅니다."},
+  {"subject":"영어","topic":"비교급","text":"‘더 빠른’에 해당하는 fast의 비교급을 쓰세요.","answer":"faster","explanation":"짧은 형용사 fast에 -er를 붙여 비교급을 만듭니다."},
+  {"subject":"영어","topic":"관사","text":"빈칸을 채우세요. I have ___ orange.","answer":"an","explanation":"orange는 모음 소리로 시작하므로 an을 씁니다."},
+  {"subject":"영어","topic":"의문사","text":"장소를 묻는 문장의 빈칸을 채우세요. ___ is the library?","answer":"Where","explanation":"Where는 ‘어디’라는 뜻으로 장소를 물을 때 씁니다."},
+  {"subject":"영어","topic":"대명사","text":"빈칸을 채우세요. Mina and I are friends. ___ are in the same class.","answer":"We","explanation":"말하는 사람 I를 포함한 여러 명을 가리킬 때 we를 씁니다."},
+  {"subject":"영어","topic":"짧은 글 읽기","text":"‘Tom has a red bag and two blue pencils.’에서 연필은 몇 자루인가요?","answer":"두 자루","explanation":"‘two blue pencils’는 파란 연필 두 자루라는 뜻입니다."},
+  {"subject":"사회","topic":"지도 기호","text":"지도에서 학교나 병원처럼 어떤 장소를 간단한 그림으로 표시한 것을 무엇이라고 하나요?","answer":"지도 기호","explanation":"지도 기호를 쓰면 시설의 위치를 작은 지도에도 표시할 수 있습니다."},
+  {"subject":"사회","topic":"방위","text":"북쪽을 바라보고 서 있을 때 오른쪽은 어느 방향인가요?","answer":"동쪽","explanation":"북쪽을 향해 서면 오른쪽은 동쪽이고 왼쪽은 서쪽입니다."},
+  {"subject":"사회","topic":"공공시설","text":"책을 빌리거나 자료를 찾아볼 수 있는 공공시설의 예를 하나 쓰세요.","answer":"도서관","explanation":"공공도서관은 주민이 책과 자료를 이용하는 곳입니다."},
+  {"subject":"사회","topic":"지역사회","text":"주민들이 동네의 쓰레기 문제를 해결하기 위해 함께할 수 있는 행동을 하나 쓰세요.","answer":"동네 청소에 함께 참여합니다.","explanation":"주민이 공동으로 참여하면 주변 환경을 개선할 수 있습니다."},
+  {"subject":"사회","topic":"규칙과 약속","text":"횡단보도에서 신호를 지키는 이유는 무엇인가요?","answer":"보행자와 운전자의 안전을 지키기 위해서입니다.","explanation":"정해진 신호에 따라 움직이면 서로의 이동을 예상하기 쉽습니다."},
+  {"subject":"사회","topic":"민주적 의사결정","text":"학급에서 여러 후보 중 대표를 고를 때 각자 한 표를 행사하는 방법을 무엇이라고 하나요?","answer":"투표","explanation":"투표를 통해 구성원 각자가 자신의 선택을 표시할 수 있습니다."},
+  {"subject":"사회","topic":"생산과 소비","text":"빵집이 빵을 만드는 일과 손님이 빵을 사 먹는 일 중 생산에 해당하는 것은 무엇인가요?","answer":"빵집이 빵을 만드는 일","explanation":"물건이나 서비스를 만드는 것은 생산이고, 사용하거나 사 먹는 것은 소비입니다."},
+  {"subject":"사회","topic":"교통수단","text":"출근 시간에 버스나 지하철을 함께 이용하면 줄일 수 있는 문제를 하나 쓰세요.","answer":"교통 혼잡","explanation":"여러 사람이 한 교통수단을 이용하면 도로에 다니는 승용차 수를 줄이는 데 도움이 됩니다."},
+  {"subject":"사회","topic":"역사 자료","text":"옛날 사람이 직접 쓴 편지로 알 수 있는 내용을 하나 쓰세요.","answer":"당시 사람의 생활이나 생각","explanation":"편지에 남은 표현과 사건을 살펴 당시의 생활이나 생각을 추정할 수 있습니다."},
+  {"subject":"사회","topic":"문화유산","text":"한글 창제의 뜻과 글자 원리를 담은 책 이름은 무엇인가요?","answer":"훈민정음","explanation":"훈민정음은 새 문자와 관련된 원리 및 쓰는 방법을 담은 기록입니다."}
 ];
+
+function sampleProblemsHtml(){
+  return ['국어','수학','과학','영어','사회'].map(subject=>{
+    const questions=sampleProblems.filter(q=>q.subject===subject);
+    return `<details class="card"><summary>${subject} ${questions.length}문제</summary>
+      ${questions.map((q,i)=>`<article class="card">
+        <p class="muted">${esc(q.topic)}</p>
+        <h3>${i+1}. ${esc(q.text)}</h3>
+        ${q.options?`<ol>${q.options.map(option=>`<li>${esc(option)}</li>`).join('')}</ol>`:''}
+        <details><summary>정답과 해설 보기</summary><p><strong>정답</strong> ${esc(q.answer)}</p><p>${esc(q.explanation)}</p></details>
+      </article>`).join('')}
+    </details>`;
+  }).join('');
+}
 
 async function openTestCatalog(){
   const account=uid, version=accountVersion;
@@ -659,12 +723,7 @@ async function openTestCatalog(){
       <p>${admin?'학습 기능을 이용하거나 전체 등록 문제를 둘러볼 수 있습니다.':'학습 기능을 이용하거나 내 문제와 공개 문제를 둘러볼 수 있습니다.'}</p>
       ${learningMenuHtml()}
       <h2>샘플 문제</h2>
-      ${sampleProblems.map((q,i)=>`<article class="card">
-        <p class="muted">${esc(q.subject)} · ${esc(q.topic)}</p>
-        <h3>${i+1}. ${esc(q.text)}</h3>
-        ${q.options?`<ol>${q.options.map(option=>`<li>${esc(option)}</li>`).join('')}</ol>`:''}
-        <details><summary>정답과 해설 보기</summary><p><strong>정답</strong> ${esc(q.answer)}</p><p>${esc(q.explanation)}</p></details>
-      </article>`).join('')}
+      ${sampleProblemsHtml()}
       <h2>${admin?'전체 등록 문제':'내 문제와 공개 문제'}</h2>
       ${questions.length?questions.map(q=>`<article class="card">
         <p class="muted">${esc([q.grade,q.subject,q.unit,q.topic].filter(Boolean).join(' · '))} · ${q.visibility==='public'?'공개':'비공개'}</p>
