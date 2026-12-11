@@ -1420,6 +1420,28 @@ testModeButton.textContent='테스트모드';
 $('adminMode').before(testModeButton);
 testModeButton.onclick=guard(enterTestMode);
 
+const backgroundThemes=[
+  ['sky','하늘색'],['mint','민트색'],['lavender','연보라색'],['peach','복숭아색'],['cream','크림색']
+];
+const themeStorageKey='eun-pro-background-theme';
+const themeLabel=document.createElement('label');
+themeLabel.className='background-theme';
+themeLabel.textContent='배경색';
+const themeSelect=document.createElement('select');
+for(const [value,label] of backgroundThemes)themeSelect.add(new Option(label,value));
+themeLabel.append(themeSelect);
+$('nav').append(themeLabel);
+try{
+  const savedTheme=localStorage.getItem(themeStorageKey);
+  if(backgroundThemes.some(([value])=>value===savedTheme))themeSelect.value=savedTheme;
+}catch{/* The control still works if browser storage is unavailable. */}
+document.body.dataset.theme=themeSelect.value;
+themeSelect.onchange=()=>{
+  document.body.dataset.theme=themeSelect.value;
+  try{localStorage.setItem(themeStorageKey,themeSelect.value);}
+  catch{/* Keep the current color for this page. */}
+};
+
 function setTestMode(active){
   testModeRequested=active;
   testModeButton.textContent=active?'테스트모드 나가기':'테스트모드';
