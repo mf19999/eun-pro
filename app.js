@@ -411,7 +411,7 @@ function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Erro
   extractButton.disabled=true;
   try{
     msg('사진에서 글자를 읽는 중입니다.');
-    const text=await readPhotoText(scanSource);
+    const {text, confidence}=await readPhotoText(scanSource);
     if(!active())return;
     if(!text)throw Error('읽을 수 있는 글자를 찾지 못했습니다. 글자가 선명하게 보이도록 다시 촬영해 주세요.');
     if(textField.value!==originalText||originalText.trim()){
@@ -419,7 +419,7 @@ function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Erro
     }
     textField.value=text;
     invalid=false;
-    msg('글자를 추출했습니다. 문제 내용을 확인하고 필요한 부분을 수정해 주세요.');
+    msg(confidence<75?'일부 글자가 정확하지 않을 수 있습니다. 사진과 비교해 수정하거나 반듯하게 다시 촬영해 주세요.':'글자를 추출했습니다. 저장하기 전에 사진과 비교해 확인해 주세요.');
   }finally{
     pending=false;
     extractButton.disabled=false;
@@ -829,13 +829,61 @@ function loadOcrLibrary(){
   return ocrLibrary;
 }
 
+function prepareOcrCanvas(image){
+  const longest=Math.max(image.naturalWidth,image.naturalHeight);
+  const scale=Math.min(2,Math.max(1,1700/longest),2600/longest);
+  const width=Math.max(1,Math.round(image.naturalWidth*scale));
+  const height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const border=24;
+  const canvas=document.createElement('canvas');
+  canvas.width=width+2*border;
+  canvas.height=height+2*border;
+  const context=canvas.getContext('2d',{willReadFrequently:true});
+  context.fillStyle='#fff';
+  context.fillRect(0,0,canvas.width,canvas.height);
+  context.imageSmoothingQuality='high';
+  context.drawImage(image,border,border,width,height);
+  return canvas;
+}
+
+function boostOcrContrast(canvas){
+  const context=canvas.getContext('2d');
+  const {width,height}=canvas;
+  const pixels=context.getImageData(0,0,width,height);
+  for(let i=0;i<pixels.data.length;i+=4){
+    const gray=0.299*pixels.data[i]+0.587*pixels.data[i+1]+0.114*pixels.data[i+2];
+    const value=(gray-128)*1.35+128;
+    pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=value;
+  }
+  context.putImageData(pixels,0,0);
+}
+
 async function readPhotoText(photo){
   const {createWorker}=await loadOcrLibrary();
   let worker;
   try{
+    const image=new Image();
+    image.src=photo;
+    await image.decode();
+    const prepared=prepareOcrCanvas(image);
+    boostOcrContrast(prepared);
     worker=await createWorker(['kor','eng'],1,{workerPath:OCR_CDN+'/worker.min.js'});
-    const {data}=await worker.recognize(photo);
-    return data.text.trim();
+    // A single question is usually one block. Retry with automatic layout
+    // and the original colors when the first pass is uncertain.
+    await worker.setParameters({tessedit_pageseg_mode:'6'});
+    const first=(await worker.recognize(prepared)).data;
+    let best=first;
+    if(first.confidence<75||!first.text.trim()){
+      await worker.setParameters({tessedit_pageseg_mode:'3'});
+      const alternate=(await worker.recognize(prepareOcrCanvas(image))).data;
+      const firstLength=first.text.replace(/\s/g,'').length;
+      const alternateLength=alternate.text.replace(/\s/g,'').length;
+      if(alternateLength&&(!firstLength||
+        (alternate.confidence>first.confidence&&alternateLength>=firstLength*0.75))){
+        best=alternate;
+      }
+    }
+    return {text:best.text.trim(),confidence:best.confidence};
   }catch{
     throw Error('사진에서 글자를 읽지 못했습니다. 인터넷 연결과 사진 상태를 확인해 주세요.');
   }finally{
