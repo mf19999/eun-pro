@@ -5,6 +5,59 @@ const savedGroups=['questions','questionAnswers','sessions','attempts','wrongNot
 let db=empty(), uid=null, run=null, page=0;
 let supabase, activeUserId=null, accountVersion=0, saving=false;
 let testModeRequested=false;
+const TEST_GUEST_ID='local-test-guest';
+const TEST_STORAGE_KEY='eun-pro-test-mode-v1';
+let guestMode=false;
+let guestCache;
+
+function readGuestData(){
+  if(guestCache)return structuredClone(guestCache);
+  try{
+    return JSON.parse(localStorage.getItem(TEST_STORAGE_KEY))||{};
+  }catch{return {};}
+}
+
+function writeGuestData(state){
+  guestCache=Object.fromEntries(savedGroups.map(group=>[
+    group,Object.fromEntries(Object.entries(state[group]).filter(([,value])=>
+      (value.ownerId??value.userId)===TEST_GUEST_ID))
+  ]));
+  try{localStorage.setItem(TEST_STORAGE_KEY,JSON.stringify(guestCache));}
+  catch{/* Continue in memory if the browser blocks storage or runs out of space. */}
+}
+
+function openGuestTestMode(){
+  guestMode=true;
+  accountVersion++;
+  run=null;
+  uid=TEST_GUEST_ID;
+  const saved=readGuestData();
+  db=empty();
+  for(const group of savedGroups){
+    if(saved[group]&&typeof saved[group]==='object'&&!Array.isArray(saved[group])){
+      db[group]=Object.fromEntries(Object.entries(saved[group]).filter(([,value])=>
+        value&&(value.ownerId??value.userId)===TEST_GUEST_ID));
+    }
+  }
+  db.users[uid]={nickname:'체험 사용자',role:'student'};
+  addSampleQuestions(db);
+  setTestMode(true);
+  return openTestCatalog();
+}
+
+function leaveGuestTestMode(){
+  guestMode=false;
+  setTestMode(false);
+  accountVersion++;
+  uid=null;
+  run=null;
+  db=empty();
+  if(activeUserId)return openAccount(activeUserId);
+  if(supabase)auth();
+  else show('<h1>로그인</h1><p>서비스에 연결되면 로그인할 수 있습니다. 테스트모드는 바로 이용할 수 있습니다.</p>');
+}
+
+
 
 async function readData(request){
   const {data,error}=await request;
@@ -51,10 +104,11 @@ async function loadAccount(userId,profile,version){
 }
 
 async function commit(change){
-  if(!uid||uid!==activeUserId)throw Error('다시 로그인해 주세요.');
+  if(!uid||(!guestMode&&uid!==activeUserId))throw Error('다시 로그인해 주세요.');
   if(saving)throw Error('저장이 진행 중입니다. 잠시 후 다시 시도해 주세요.');
   const current=db, next=structuredClone(current);
   change(next);
+  if(guestMode){writeGuestData(next);db=next;return;}
   const changes=[];
   for(const kind of savedGroups){
     for(const [id,data] of Object.entries(next[kind])){
@@ -72,12 +126,14 @@ async function commit(change){
 
 async function readAnswer(key){
   if(db.questionAnswers[key])return db.questionAnswers[key];
+  if(guestMode)throw Error('등록된 정답을 찾을 수 없습니다.');
   const record=await readData(records().select('data').eq('kind','questionAnswers').eq('id',key).maybeSingle());
   if(!record)throw Error('등록된 정답을 찾을 수 없습니다.');
   return record.data;
 }
 
 async function logout(){
+  if(guestMode)return leaveGuestTestMode();
   setTestMode(false);
   await readData(supabase.auth.signOut({scope:'local'}));
 }
@@ -85,7 +141,7 @@ async function logout(){
 const id=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const msg=(s='',error=false)=>{$('message').textContent=s;$('message').className=error?'error':''};
-function show(html){closeProblemCamera?.();closePdfImport?.();page++;screen.innerHTML=html;$('home').hidden=!uid;$('logout').hidden=!uid;msg()}
+function show(html){closeProblemCamera?.();closePdfImport?.();page++;screen.innerHTML=html;$('home').hidden=!uid;$('logout').hidden=!uid;$('logout').textContent=guestMode?'체험 종료':'로그아웃';$('adminMode').hidden=guestMode;msg()}
 function guard(fn){return async(...args)=>{try{await fn(...args)}catch(e){msg(authError(e),true)}}}
 function click(name,fn){$(name).onclick=guard(fn)}
 function submit(name,fn){$(name).onsubmit=guard(async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('[type=submit]');if(b.disabled)return;b.disabled=true;try{await fn(new FormData(f))}finally{b.disabled=false}})}
@@ -240,6 +296,8 @@ function returnFromEditor(){
 
 
 async function openAccount(userId){
+  if(guestMode&&!userId)return;
+  if(guestMode){guestMode=false;setTestMode(false);}
   const version=++accountVersion;
   adminMode=false;
   $('adminMode').textContent='관리자 모드';
@@ -1308,6 +1366,11 @@ function sampleProblemsHtml(){
 }
 
 async function openTestCatalog(){
+  if(guestMode){
+    show(`<h1>테스트모드</h1><p>로그인 없이 학습 기능을 체험할 수 있습니다. 등록한 문제와 학습 기록은 이 브라우저에서만 사용합니다.</p>${learningMenuHtml()}<h2>샘플 문제</h2>${sampleProblemsHtml()}`);
+    bindLearningMenu();
+    return;
+  }
   const account=uid, version=accountVersion;
   show('<h1>테스트모드</h1><p>문제 목록을 불러오는 중입니다.</p>');
   const catalogPage=page;
@@ -1341,13 +1404,13 @@ async function openTestCatalog(){
 }
 
 function enterTestMode(){
-  if(!supabase){msg('서비스 연결이 끝난 뒤 다시 시도해 주세요.',true);return;}
+  if(guestMode)return leaveGuestTestMode();
+  if(!uid&&!activeUserId)return openGuestTestMode();
   setTestMode(!testModeRequested);
   if(adminMode&&uid)return openAccount(uid);
   if(!testModeRequested)return uid?dashboard():auth();
   if(uid)return openTestCatalog();
-  if(activeUserId){msg('계정 설정을 완료하면 테스트모드가 열립니다.');return;}
-  auth();
+  msg('계정 설정을 완료하면 테스트모드가 열립니다.');
 }
 
 const testModeButton=document.createElement('button');
@@ -1369,13 +1432,14 @@ function goHome(){
 }
 click('home',goHome);
 click('brandHome',event=>{
-  if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!supabase)return;
+  if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||(!supabase&&!guestMode))return;
   event.preventDefault();
   goHome();
 });
 click('adminMode',enterAdminMode);
 click('logout',logout);
 initializeSupabase().catch(error=>{
+  if(guestMode)return;
   show('<h1>Supabase에 연결하지 못했습니다.</h1>');
   msg(authError(error),true);
 });
