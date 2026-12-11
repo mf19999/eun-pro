@@ -66,3 +66,18 @@
     max-width: 160px;
   }
 }
+
+.option-editor {
+  padding: 12px 0;
+  border-bottom: 1px solid #dce5ef;
+}
+
+.option-image {
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+}
+
+.choice-body {
+  min-width: 0;
+}
