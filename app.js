@@ -1353,7 +1353,6 @@ async function buildNotesPdf(entries){
       else writeText(answer.explanationImage?'해설 이미지':'등록된 해설이 없습니다.',27);
       await writeImage(answer.explanationImage);
     }
-    writeText('반복 오답 '+note.wrongCount+'회 / '+(note.resolved?'해결 완료':'미해결'),24);
     y+=34;
   }
   finishPage();
