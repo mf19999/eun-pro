@@ -4,6 +4,7 @@ const empty=()=>({users:{},questions:{},questionAnswers:{},sessions:{},attempts:
 const savedGroups=['questions','questionAnswers','sessions','attempts','wrongNotes'];
 let db=empty(), uid=null, run=null, page=0;
 let supabase, activeUserId=null, accountVersion=0, saving=false;
+let testModeRequested=false;
 
 async function readData(request){
   const {data,error}=await request;
@@ -44,7 +45,8 @@ async function loadAccount(userId,profile,version){
   if(version!==accountVersion)return;
   db=next;
   uid=userId;
-  dashboard();
+  if(testModeRequested)await openTestCatalog();
+  else dashboard();
 }
 
 async function commit(change){
@@ -75,6 +77,7 @@ async function readAnswer(key){
 }
 
 async function logout(){
+  testModeRequested=false;
   await readData(supabase.auth.signOut({scope:'local'}));
 }
 
@@ -109,7 +112,7 @@ function auth(signup=false,initialEmail=''){
   const passwordHint=signup?'<p class="muted" id="signup-password-hint">비밀번호는 8자리 이상 가능합니다.</p>':'';
   const loginImage=signup?'':'<img class="login-image" src="images/eun_note.png" alt="" width="1254" height="1254">';
   show(`
-    <h1>${signup?'회원가입':'로그인'}</h1>
+    <h1>${signup?'회원가입':testModeRequested?'테스트모드 로그인':'로그인'}</h1>
     <form id="auth"${signup?'':' class="login-layout"'} novalidate>
       <div>
         ${field('email','이메일',initialEmail,'email')}
@@ -167,6 +170,7 @@ function completeProfile(userId){
 let adminMode=false;
 
 async function enterAdminMode(){
+  testModeRequested=false;
   if(!uid){msg('관리자 계정으로 로그인한 뒤 관리자 모드를 눌러 주세요.');return;}
   if(adminMode){await openAccount(activeUserId);return;}
   const account=uid, version=accountVersion;
@@ -607,7 +611,72 @@ async function buildNotesPdf(entries){
   finishPage();
   return pdf;
 }
-const goHome=()=>adminMode?adminDashboard():dashboard();
+const sampleProblems=[
+  {subject:'수학',topic:'분수의 덧셈',text:'1/2 + 1/4의 값은 무엇인가요?',options:['1/4','1/2','3/4','1','3/2'],answer:'3/4',explanation:'1/2을 2/4로 바꾸면 2/4 + 1/4 = 3/4입니다.'},
+  {subject:'수학',topic:'원의 넓이',text:'반지름이 3 cm인 원의 넓이를 π를 사용해 구하세요.',answer:'9π cm²',explanation:'원의 넓이는 π × 반지름²이므로 π × 3 × 3 = 9π cm²입니다.'},
+  {subject:'과학',topic:'물의 상태 변화',text:'물이 수증기로 상태가 바뀌는 현상은 무엇인가요?',options:['응결','기화','융해','응고','승화'],answer:'기화',explanation:'액체가 기체로 바뀌는 현상을 기화라고 합니다.'},
+  {subject:'영어',topic:'현재시제',text:'빈칸에 들어갈 말을 고르세요. She ___ to school every day.',options:['go','goes','going','gone','to go'],answer:'goes',explanation:'현재시제에서 주어가 3인칭 단수 She이므로 go에 -es를 붙입니다.'},
+  {subject:'국어',topic:'품사',text:'“아주 빠르게 달린다”에서 ‘아주’의 품사는 무엇인가요?',answer:'부사',explanation:'‘아주’는 뒤의 ‘빠르게’를 꾸며 그 정도를 나타냅니다.'},
+  {subject:'사회',topic:'지도 읽기',text:'축척이 1:10,000인 지도에서 두 지점의 거리가 2 cm입니다. 실제 거리는 몇 m인가요?',answer:'200 m',explanation:'2 cm × 10,000 = 20,000 cm이고, 이는 200 m입니다.'}
+];
+
+async function openTestCatalog(){
+  const account=uid, version=accountVersion;
+  show('<h1>테스트모드</h1><p>문제 목록을 불러오는 중입니다.</p>');
+  const catalogPage=page;
+  try{
+    const {data:admin,error}=await supabase.rpc('is_learning_admin');
+    if(error&&error.code!=='PGRST202')throw error;
+    // Supabase RLS limits this query to the signed-in account's read permissions.
+    const rows=await loadRecords(query=>query.eq('kind','questions').eq('data->>deleted','false'));
+    if(account!==uid||version!==accountVersion||page!==catalogPage)return;
+    const questions=rows.map(row=>row.data);
+    show(`
+      <h1>테스트모드</h1>
+      <p>${admin?'전체 문제를 읽기 전용으로 볼 수 있습니다.':'내 문제와 공개 문제를 읽기 전용으로 볼 수 있습니다.'}</p>
+      <h2>샘플 문제</h2>
+      ${sampleProblems.map((q,i)=>`<article class="card">
+        <p class="muted">${esc(q.subject)} · ${esc(q.topic)}</p>
+        <h3>${i+1}. ${esc(q.text)}</h3>
+        ${q.options?`<ol>${q.options.map(option=>`<li>${esc(option)}</li>`).join('')}</ol>`:''}
+        <details><summary>정답과 해설 보기</summary><p><strong>정답</strong> ${esc(q.answer)}</p><p>${esc(q.explanation)}</p></details>
+      </article>`).join('')}
+      <h2>${admin?'전체 등록 문제':'내 문제와 공개 문제'}</h2>
+      ${questions.length?questions.map(q=>`<article class="card">
+        <p class="muted">${esc([q.grade,q.subject,q.unit,q.topic].filter(Boolean).join(' · '))} · ${q.visibility==='public'?'공개':'비공개'}</p>
+        <h3>${esc(q.text||'이미지 문제')}</h3>
+        ${image(q)}
+        ${q.options?.length?`<ol>${q.options.map(option=>`<li>${esc(option.text)}</li>`).join('')}</ol>`:''}
+      </article>`).join(''):'<p>표시할 등록 문제가 없습니다.</p>'}
+    `);
+  }catch(error){
+    if(account!==uid||version!==accountVersion||page!==catalogPage)return;
+    show(`<h1>테스트모드</h1><p>문제 목록을 불러오지 못했습니다.</p>${btn('retryTestCatalog','다시 시도')}`);
+    msg(authError(error),true);
+    click('retryTestCatalog',openTestCatalog);
+  }
+}
+
+function enterTestMode(){
+  if(!supabase){msg('서비스 연결이 끝난 뒤 다시 시도해 주세요.',true);return;}
+  testModeRequested=true;
+  if(uid)return openTestCatalog();
+  if(activeUserId){msg('계정 설정을 완료하면 테스트모드가 열립니다.');return;}
+  auth();
+}
+
+const testModeButton=document.createElement('button');
+testModeButton.type='button';
+testModeButton.id='testMode';
+testModeButton.textContent='테스트모드';
+$('adminMode').before(testModeButton);
+testModeButton.onclick=guard(enterTestMode);
+
+function goHome(){
+  testModeRequested=false;
+  if(adminMode)adminDashboard();
+  else dashboard();
+}
 click('home',goHome);
 click('brandHome',event=>{
   if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!supabase)return;
