@@ -315,7 +315,64 @@ const getFilters=f=>Object.fromEntries([...categories.map(x=>x[0]),'difficulty']
 const matches=(q,f)=>Object.entries(f).every(([k,v])=>!v||q[k]===v);
 const source=q=>[q.bookName&&`문제집: ${q.bookName}`,q.bookPage&&`쪽수: ${q.bookPage}`,q.bookNumber&&`번호: ${q.bookNumber}`].filter(Boolean).join(" · ");
 const image=q=>q.imagePath&&/^data:image\/(jpeg|png|webp);base64,/.test(q.imagePath)?`<img src="${esc(q.imagePath)}" alt="문제 첨부 이미지">`:'';
-function bank(pub=false,draftsOnly=false){show(`<h1>${pub?'공개 문제은행':draftsOnly?'PDF 초안':'개인 문제은행'}</h1><div class="actions">${btn('mine','개인 문제은행')}${btn('public','공개 문제은행')}${pub?'':btn('draftBank','PDF 초안')}${btn('add','문제 등록','')}</div><form id="search">${filters()}${field('keyword','검색어')}<button type="submit">검색</button></form><div id="list"></div>`);click('mine',()=>bank(false));click('public',()=>bank(true));if(!pub)click('draftBank',()=>bank(false,true));click('add',()=>editor());function draw(f={},keyword=''){const rows=all().filter(q=>(pub?q.visibility==='public'&&!q.draft:q.ownerId===uid&&(!draftsOnly||q.draft))&&matches(q,f)&&[q.text,q.grade,q.subject,q.unit,q.topic,q.bookName,q.bookPage,q.bookNumber].join(' ').toLowerCase().includes(keyword.toLowerCase()));if(draftsOnly)rows.sort((a,b)=>(a.bookName||'').localeCompare(b.bookName||'')||Number(a.bookPage)-Number(b.bookPage)||Number(a.bookNumber)-Number(b.bookNumber));$('list').innerHTML=rows.length?rows.map(q=>`<article class="card"><div class="muted">${esc([q.grade,q.subject,q.unit,q.topic,q.difficulty].join(' · '))} · ${q.draft?'PDF 초안':q.visibility==='public'?'공개':'비공개'}</div><h2>${esc(q.text||'이미지 문제')}</h2>${image(q)}<p class="muted">${esc(source(q))}</p><div class="actions">${btn('detail-'+q.id,'상세')}${own(q)?btn('edit-'+q.id,'수정')+btn('delete-'+q.id,'삭제','danger'):''}${btn('clone-'+q.id,'복제')}</div></article>`).join(''):'<p>검색 조건에 맞는 문제가 없습니다.</p>';rows.forEach(q=>{click('detail-'+q.id,()=>detail(q.id,pub));click('clone-'+q.id,async()=>{const src=db.questions[q.id];if(!accessible(src))throw Error('이 문제는 복제할 수 없습니다.');const answer=await readAnswer(q.id);const key=id();await commit(d=>{d.questions[key]={...src,id:key,ownerId:uid,visibility:'private',createdAt:now(),updatedAt:now()};d.questionAnswers[key]={...answer,ownerId:uid}});bank(false);msg('개인 문제은행에 복제되었습니다.')});if(own(q)){click('edit-'+q.id,()=>editor(q.id));click('delete-'+q.id,async()=>{if(!own(db.questions[q.id]))throw Error('권한이 없습니다.');if(confirm('문제를 삭제할까요?')){await commit(d=>{d.questions[q.id].deleted=true;d.questions[q.id].updatedAt=now()});bank(pub,draftsOnly);msg('문제가 삭제되었습니다.')}})}})}submit('search',f=>draw(getFilters(f),val(f,'keyword')));draw()}
+function bank(pub=false,draftsOnly=false){show(`<h1>${pub?'공개 문제은행':draftsOnly?'PDF 초안':'개인 문제은행'}</h1><div class="actions">${btn('mine','개인 문제은행')}${btn('public','공개 문제은행')}${pub?'':btn('draftBank','PDF 초안')}${btn('add','문제 등록','')}</div><form id="search">${filters()}${field('keyword','검색어')}<button type="submit">검색</button></form><div id="list"></div>`);click('mine',()=>bank(false));click('public',()=>bank(true));if(!pub)click('draftBank',()=>bank(false,true));click('add',()=>editor());function draw(f={},keyword=''){const rows=all().filter(q=>(pub?q.visibility==='public'&&!q.draft:q.ownerId===uid&&(!draftsOnly||q.draft))&&matches(q,f)&&[q.text,q.grade,q.subject,q.unit,q.topic,q.bookName,q.bookPage,q.bookNumber].join(' ').toLowerCase().includes(keyword.toLowerCase()));if(draftsOnly)rows.sort((a,b)=>(a.bookName||'').localeCompare(b.bookName||'')||Number(a.bookPage)-Number(b.bookPage)||Number(a.bookNumber)-Number(b.bookNumber));$('list').innerHTML=rows.length?rows.map(q=>`<article class="card"><div class="muted">${esc([q.grade,q.subject,q.unit,q.topic,q.difficulty].join(' · '))} · ${q.draft?'PDF 초안':q.visibility==='public'?'공개':'비공개'}</div>${problemBody(q,true)}<p class="muted">${esc(source(q))}</p><div class="actions">${btn('detail-'+q.id,'상세')}${own(q)?btn('edit-'+q.id,'수정')+btn('delete-'+q.id,'삭제','danger'):''}${btn('clone-'+q.id,'복제')}</div></article>`).join(''):'<p>검색 조건에 맞는 문제가 없습니다.</p>';rows.forEach(q=>{click('detail-'+q.id,()=>detail(q.id,pub));click('clone-'+q.id,async()=>{const src=db.questions[q.id];if(!accessible(src))throw Error('이 문제는 복제할 수 없습니다.');const answer=await readAnswer(q.id);const key=id();await commit(d=>{d.questions[key]={...src,id:key,ownerId:uid,visibility:'private',createdAt:now(),updatedAt:now()};d.questionAnswers[key]={...answer,ownerId:uid}});bank(false);msg('개인 문제은행에 복제되었습니다.')});if(own(q)){click('edit-'+q.id,()=>editor(q.id));click('delete-'+q.id,async()=>{if(!own(db.questions[q.id]))throw Error('권한이 없습니다.');if(confirm('문제를 삭제할까요?')){await commit(d=>{d.questions[q.id].deleted=true;d.questions[q.id].updatedAt=now()});bank(pub,draftsOnly);msg('문제가 삭제되었습니다.')}})}})}submit('search',f=>draw(getFilters(f),val(f,'keyword')));draw()}
+function normalizeMathGlyphs(value){
+  return String(value??'')
+    .replace(/[\u{1D400}-\u{1D7FF}]/gu,character=>character.normalize('NFKC'))
+    .replace(/[⁄∕／]/g,'/');
+}
+
+function mathProblemText(value){
+  const text=normalizeMathGlyphs(value);
+  const pattern=/(?<![A-Za-z0-9./])(?:([−-]?(?:\d+(?:\.\d+)?[A-Za-z]?|[A-Za-z]))\/([−-]?(?:\d+(?:\.\d+)?[A-Za-z]?|[A-Za-z]))(?![A-Za-z0-9./])|([A-Za-z]|\d+(?:\.\d+)?)\^([−-]?\d+)(?![A-Za-z0-9])|√(\d+(?:\.\d+)?|[A-Za-z])(?![A-Za-z0-9]))/gu;
+  let html='', position=0;
+  const atom=part=>{
+    const tag=/^[A-Za-z]$/.test(part)?'mi':/^[−-]?\d+(?:\.\d+)?$/.test(part)?'mn':'mtext';
+    return '<'+tag+'>'+esc(part)+'</'+tag+'>';
+  };
+  for(const token of text.matchAll(pattern)){
+    const [,numerator,denominator,base,exponent,root]=token;
+    html+=esc(text.slice(position,token.index));
+    if(numerator)html+='<math><mfrac>'+atom(numerator)+atom(denominator)+'</mfrac></math>';
+    else if(base)html+='<math><msup>'+atom(base)+atom(exponent)+'</msup></math>';
+    else html+='<math><msqrt>'+atom(root)+'</msqrt></math>';
+    position=token.index+token[0].length;
+  }
+  return '<span class="math-copy">'+html+esc(text.slice(position))+'</span>';
+}
+
+function useOriginalProblemImage(question){
+  return !!question.imagePath&&(question.preferImage??question.draft===true);
+}
+
+function problemBody(question,heading=false){
+  const picture=image(question);
+  const text=String(question.text??'').trim();
+  if(picture&&useOriginalProblemImage(question)){
+    return picture+(text?'<details><summary>문제 텍스트 보기</summary><p>'+mathProblemText(text)+'</p></details>':'');
+  }
+  const description=mathProblemText(text||'이미지 문제');
+  return (heading?'<h2>'+description+'</h2>':'<p>'+description+'</p>')+picture;
+}
+
+function preservePdfSuperscripts(fragments){
+  const consumed=new Set();
+  for(const [index,exponent] of fragments.entries()){
+    if(!/^\d{1,3}$/.test(exponent.value))continue;
+    const base=fragments.find((part,partIndex)=>{
+      if(partIndex===index||consumed.has(partIndex)||!/[A-Za-z0-9)]$/.test(part.value))return false;
+      const rise=part.y-exponent.y, gap=exponent.x-(part.x+part.width);
+      return exponent.height<part.height*0.85&&rise>part.height*0.16&&rise<part.height*0.76&&
+        gap>-part.height*0.17&&gap<part.height*0.24;
+    });
+    if(!base)continue;
+    base.value+=exponent.value.replace(/\d/g,digit=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(digit)]);
+    base.width=Math.max(base.width,exponent.x+exponent.width-base.x);
+    consumed.add(index);
+  }
+  return fragments.filter((_,index)=>!consumed.has(index));
+}
+
 function optionImage(option,index){
   const source=option?.imagePath;
   if(!/^data:image\/(jpeg|png|webp);base64,/.test(source||''))return '';
@@ -326,10 +383,10 @@ function optionImage(option,index){
 function renderOptions(options){
   if(!options?.length)return '';
   return `<ol>${options.map((option,index)=>
-    `<li>${esc(option.text)}${optionImage(option,index)}</li>`).join('')}</ol>`;
+    `<li>${mathProblemText(option.text)}${optionImage(option,index)}</li>`).join('')}</ol>`;
 }
 
-function detail(key,pub){const q=db.questions[key];if(!accessible(q))throw Error('현재 이용할 수 없는 문제입니다.');const a=db.questionAnswers[key];show(`<h1>문제 상세</h1><article class="card"><p>${esc(q.text)}</p>${image(q)}<p class="muted">${esc(source(q))}</p>${renderOptions(q.options)}${own(q)?`<p>정답: ${esc(answerText(q,a))}</p><p>해설: ${esc(a.explanation)}</p>${image({imagePath:a.explanationImage})}`:''}</article>${btn('back','목록으로')}`);click('back',()=>bank(pub))}
+function detail(key,pub){const q=db.questions[key];if(!accessible(q))throw Error('현재 이용할 수 없는 문제입니다.');const a=db.questionAnswers[key];show(`<h1>문제 상세</h1><article class="card">${problemBody(q)}<p class="muted">${esc(source(q))}</p>${renderOptions(q.options)}${own(q)?`<p>정답: ${esc(answerText(q,a))}</p><p>해설: ${esc(a.explanation)}</p>${image({imagePath:a.explanationImage})}`:''}</article>${btn('back','목록으로')}`);click('back',()=>bank(pub))}
 // 이미지 크기와 실제 파일 헤더를 검사하고 미리보기 생성
 async function readImage(file){if(!file)return null;if(file.size>5*1024*1024)throw Error('이미지 용량은 최대 5MB까지 가능합니다.');const b=new Uint8Array(await file.slice(0,12).arrayBuffer());const jpg=b[0]===255&&b[1]===216&&b[2]===255,png=[137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v),webp=String.fromCharCode(...b.slice(0,4))==='RIFF'&&String.fromCharCode(...b.slice(8,12))==='WEBP';if(!((jpg&&file.type==='image/jpeg')||(png&&file.type==='image/png')||(webp&&file.type==='image/webp')))throw Error('JPG, PNG, WebP 이미지 파일만 등록할 수 있습니다.');const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('이미지를 읽지 못했습니다.'));r.readAsDataURL(file)});await new Promise((resolve,reject)=>{const im=new Image();im.onload=resolve;im.onerror=()=>reject(Error('올바른 이미지 파일이 아닙니다.'));im.src=data});return data}
 let closeProblemCamera;
@@ -428,7 +485,7 @@ function cropPdfCanvas(source,area){
 function pdfTextInArea(items,viewport,area){
   const fragments=[];
   for(const item of items){
-    const value=item.str?.trim();
+    const value=normalizeMathGlyphs(item.str).trim();
     if(!value)continue;
     const [x,baseline]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
     const height=Math.max(item.height*viewport.scale,1);
@@ -436,16 +493,17 @@ function pdfTextInArea(items,viewport,area){
     if(x+width/2<area.x||x+width/2>area.x+area.width||baseline-height/2<area.y||baseline-height/2>area.y+area.height)continue;
     fragments.push({value,x,y:baseline,height,width});
   }
-  fragments.sort((a,b)=>a.y-b.y||a.x-b.x);
+  const textFragments=preservePdfSuperscripts(fragments);
+  textFragments.sort((a,b)=>a.y-b.y||a.x-b.x);
   const lines=[];
-  for(const fragment of fragments){
+  for(const fragment of textFragments){
     const line=lines.at(-1);
     if(line&&Math.abs(line.y-fragment.y)<Math.max(3,fragment.height*0.3))line.entries.push(fragment);
     else lines.push({y:fragment.y,entries:[fragment]});
   }
   return {
     text:lines.map(line=>line.entries.sort((a,b)=>a.x-b.x).map(entry=>entry.value).join(' ')).join('\n'),
-    words:fragments.map(item=>({text:item.value,x:item.x,y:item.y-item.height,width:item.width,height:item.height})),
+    words:textFragments.map(item=>({text:item.value,x:item.x,y:item.y-item.height,width:item.width,height:item.height})),
     markers:fragments.filter(item=>/^[①②③④⑤]$/.test(item.value)).map(item=>({
       number:'①②③④⑤'.indexOf(item.value)+1,
       x:item.x-area.x,y:item.y-item.height-area.y,height:item.height
@@ -593,7 +651,7 @@ async function savePdfDrafts(drafts,filename,pageNumber){
         id:id(),text:draft.options?.[i]||'',imagePath:draft.optionImages?.[i]||null
       })):[];
       next.questions[key]={
-        id:key,ownerId,draft:true,visibility:'private',deleted:false,
+        id:key,ownerId,draft:true,preferImage:true,visibility:'private',deleted:false,
         grade:'',subject:'',unit:'',topic:'',difficulty:'',
         type:multiple?'mcq':'short',text:draft.text||'',options,imagePath:draft.imagePath,
         bookName:filename,bookPage:String(pageNumber),bookNumber:String(draft.number??index+1),
@@ -788,12 +846,30 @@ function splitOcrChoices(text){
 
 function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;
 const optionImages=Array.from({length:5},(_,i)=>q.options?.[i]?.imagePath||null);
-show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option><option value="pdf">PDF 파일 읽기</option></select></label><div id="pdfImportTools" class="actions" hidden>${btn('openPdfImport','PDF 파일 선택')}</div><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진에서 읽은 글은 문제 내용에 들어갑니다. 객관식은 보기 번호를 읽어 보기 칸을 채웁니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><div id="mcq">${optionImages.map((source,i)=>`<div class="option-editor">
+show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option><option value="pdf">PDF 파일 읽기</option></select></label><div id="pdfImportTools" class="actions" hidden>${btn('openPdfImport','PDF 파일 선택')}</div><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진에서 읽은 글은 문제 내용에 들어갑니다. 객관식은 보기 번호를 읽어 보기 칸을 채웁니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<div class="actions" id="mathTools" aria-label="수학 기호 입력">
+  ${['x','y','²','³','−','×','÷','≤','≥','π','√','1/2'].map(symbol=>
+    `<button type="button" class="secondary" data-symbol="${symbol}">${symbol==='1/2'?'분수':symbol}</button>`
+  ).join('')}
+</div><label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><label><input id="preferProblemImage" name="preferImage" type="checkbox"${useOriginalProblemImage(q)?' checked':''}> 문제를 풀 때 원본 이미지를 먼저 표시</label><div id="mcq">${optionImages.map((source,i)=>`<div class="option-editor">
   ${field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)}
   <label>보기 ${i+1} 이미지<input id="option-image-${i}" type="file" accept="image/jpeg,image/png,image/webp"></label>
   <div id="option-preview-${i}">${optionImage({imagePath:source},i)}</div>
   <button type="button" class="secondary" id="option-remove-${i}"${source?'':' hidden'}>보기 ${i+1} 이미지 삭제</button>
-</div>`).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{
+</div>`).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;
+const editForm=$('edit');
+let mathField=editForm.elements.text;
+editForm.addEventListener('focusin',event=>{
+  const input=event.target;
+  if(/^(?:text|o[0-4]|shortAnswer|explanation)$/.test(input.name||''))mathField=input;
+});
+$('mathTools').addEventListener('click',event=>{
+  const symbol=event.target.closest('button[data-symbol]')?.dataset.symbol;
+  if(!symbol)return;
+  if(mathField.closest('[hidden]'))mathField=editForm.elements.text;
+  mathField.setRangeText(symbol,mathField.selectionStart,mathField.selectionEnd,'end');
+  mathField.focus();
+});
+const mode=$('scanMode');mode.onchange=()=>{
   $('scanPanel').hidden=mode.value!=='scan';
   $('pdfImportTools').hidden=mode.value!=='pdf';
 };
@@ -826,6 +902,7 @@ click('openPdfImport',()=>{
       !confirm('기존 문제 내용이나 이미지를 PDF에서 가져온 내용으로 바꿀까요?'))return false;
     if(result.text)fields.text.value=result.text;
     attachPdfEditorImage('question',result.imagePath,false);
+    $('preferProblemImage').checked=true;
     if(hasChoices){
       type.value='mcq';
       toggle();
@@ -948,7 +1025,7 @@ for(const [i] of optionImages.entries()){
   };
 }
 // 해설 이미지도 문제 이미지와 동일하게 검증한다.
-click('exRemove',()=>{if(pending)return;exPic=null;exInvalid=false;$('exPreview').innerHTML='';msg()});for(const n of ['exFile','exCamera'])$(n).onchange=guard(async()=>{if(pending)return;const file=$(n).files[0];if(!file)return;pending=true;exInvalid=true;try{exPic=await readImage(file);exInvalid=false;$('exPreview').innerHTML=image({imagePath:exPic});msg()}finally{pending=false;if($(n))$(n).value=''}});submit('edit',async f=>{if(pending||invalid||exInvalid)throw Error('유효한 이미지 선택을 완료해 주세요.');if(key&&!own(db.questions[key]))throw Error('권한이 없습니다.');const fs=getFilters(f);for(const [k,t] of [...categories,['difficulty','난이도']])if(!fs[k])throw Error(t+'을(를) 입력하거나 선택해 주세요.');const text=val(f,'text');if(!text&&!pic)throw Error('문제 내용 또는 이미지를 등록해 주세요.');const mc=val(f,'type')==='mcq',options=mc?Array.from({length:5},(_,i)=>({id:q.options?.[i]?.id||id(),text:val(f,'o'+i),imagePath:optionImages[i]})):[];if(mc&&options.some(o=>!o.text&&!o.imagePath))throw Error('보기 1~5에 글이나 이미지를 각각 넣어 주세요.');if(mc&&!options[val(f,'correct')])throw Error('정답을 하나 선택해 주세요.');if(!mc&&!val(f,'shortAnswer'))throw Error('주관식 정답을 입력해 주세요.');const k=key||id(),ownerId=q.ownerId||uid;await commit(d=>{d.questions[k]={id:k,ownerId,...fs,type:mc?'mcq':'short',text,options,bookName:val(f,'bookName'),bookPage:val(f,'bookPage'),bookNumber:val(f,'bookNumber'),imagePath:pic,visibility:val(f,'visibility'),deleted:false,createdAt:q.createdAt||now(),updatedAt:now()};d.questionAnswers[k]={ownerId,correctOptionId:mc?options[val(f,'correct')].id:null,correctText:mc?null:val(f,'shortAnswer'),explanation:val(f,'explanation'),explanationImage:exPic}});returnFromEditor();msg(key?'문제가 수정되었습니다.':'문제가 등록되었습니다.')})}
+click('exRemove',()=>{if(pending)return;exPic=null;exInvalid=false;$('exPreview').innerHTML='';msg()});for(const n of ['exFile','exCamera'])$(n).onchange=guard(async()=>{if(pending)return;const file=$(n).files[0];if(!file)return;pending=true;exInvalid=true;try{exPic=await readImage(file);exInvalid=false;$('exPreview').innerHTML=image({imagePath:exPic});msg()}finally{pending=false;if($(n))$(n).value=''}});submit('edit',async f=>{if(pending||invalid||exInvalid)throw Error('유효한 이미지 선택을 완료해 주세요.');if(key&&!own(db.questions[key]))throw Error('권한이 없습니다.');const fs=getFilters(f);for(const [k,t] of [...categories,['difficulty','난이도']])if(!fs[k])throw Error(t+'을(를) 입력하거나 선택해 주세요.');const text=val(f,'text');if(!text&&!pic)throw Error('문제 내용 또는 이미지를 등록해 주세요.');const mc=val(f,'type')==='mcq',options=mc?Array.from({length:5},(_,i)=>({id:q.options?.[i]?.id||id(),text:val(f,'o'+i),imagePath:optionImages[i]})):[];if(mc&&options.some(o=>!o.text&&!o.imagePath))throw Error('보기 1~5에 글이나 이미지를 각각 넣어 주세요.');if(mc&&!options[val(f,'correct')])throw Error('정답을 하나 선택해 주세요.');if(!mc&&!val(f,'shortAnswer'))throw Error('주관식 정답을 입력해 주세요.');const k=key||id(),ownerId=q.ownerId||uid;await commit(d=>{d.questions[k]={id:k,ownerId,...fs,type:mc?'mcq':'short',text,options,bookName:val(f,'bookName'),bookPage:val(f,'bookPage'),bookNumber:val(f,'bookNumber'),imagePath:pic,preferImage:!!pic&&f.has('preferImage'),visibility:val(f,'visibility'),deleted:false,createdAt:q.createdAt||now(),updatedAt:now()};d.questionAnswers[k]={ownerId,correctOptionId:mc?options[val(f,'correct')].id:null,correctText:mc?null:val(f,'shortAnswer'),explanation:val(f,'explanation'),explanationImage:exPic}});returnFromEditor();msg(key?'문제가 수정되었습니다.':'문제가 등록되었습니다.')})}
 // 출제 순서와 정답 비교는 브라우저에서 처리한다.
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function answerText(q,a){
@@ -961,7 +1038,7 @@ const normalize=s=>String(s).trim().toLowerCase();
 const normalizeSampleAnswer=value=>normalize(value).normalize('NFKC').replace(/\s+/g,'').replace(/[.!?。！？]+$/u,'');
 function learning(){const authors=[...new Set(all().filter(q=>!q.draft).map(q=>q.ownerId))];show(`<h1>학습 조건 선택</h1><form id="learn">${filters()}${select('ownerId','문제 제출자 닉네임',[['','전체'],...authors.map(k=>[k,db.users[k]?.nickname||'알 수 없음'])])}${select('count','출제 문제 수',[['5','5문제'],['10','10문제'],['20','20문제']],'5')}<button type="submit">학습 시작</button></form>`);submit('learn',f=>start({...getFilters(f),ownerId:val(f,'ownerId')},Number(val(f,'count'))))}
 async function start(filters,count,retry){if(!uid)throw Error('로그인 후 이용할 수 있습니다.');if(!retry&&![5,10,20].includes(count))throw Error('문제 수는 5개, 10개, 20개 중 선택해 주세요.');const qs=retry?[db.questions[retry]].filter(accessible):shuffle(all().filter(q=>!q.draft&&matches(q,filters))).slice(0,count);if(!qs.length)throw Error('선택한 조건에 맞는 문제가 없습니다.');const s={id:id(),userId:uid,filters,questionIds:qs.map(q=>q.id),optionOrders:Object.fromEntries(qs.map(q=>[q.id,shuffle(q.options.map(o=>o.id))])),versions:Object.fromEntries(qs.map(q=>[q.id,q.updatedAt])),requestedCount:count,actualCount:qs.length,status:'active',createdAt:now(),completedAt:null,retry:!!retry};await commit(d=>d.sessions[s.id]=s);run=s.id;quiz();if(qs.length<count)msg('선택한 문제 수보다 등록된 문제가 적어 '+qs.length+'문제만 출제합니다.')}
-function quiz(){const s=db.sessions[run];if(!s||s.userId!==uid)return dashboard();const index=s.questionIds.findIndex(k=>!db.attempts[s.id+'_'+k]);if(index<0)return results(s.id);const key=s.questionIds[index],q=db.questions[key];if(!accessible(q)||q.updatedAt!==s.versions[key]){learning();msg('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.',true);return}show(`<h1>문제 풀이</h1><p>${index+1} / ${s.actualCount} 문제</p><progress value="${index}" max="${s.actualCount}"></progress><article class="card"><h2>${esc(q.text||'이미지 문제')}</h2>${image(q)}<p class="muted">문제 제출자: ${esc(db.users[q.ownerId]?.nickname||'알 수 없음')}</p><form id="answer">${q.type==='mcq'?s.optionOrders[key].map((k,i)=>{const option=q.options.find(o=>o.id===k);return `<label class="choice"><input type="radio" name="answer" value="${esc(k)}"><span class="choice-body">${esc(option.text)}${optionImage(option,i)}</span></label>`;}).join(''):field('answer','답안')}<button type="submit">정답 제출</button></form><div id="feedback" aria-live="polite"></div></article>`);submit('answer',async f=>{const answer=val(f,'answer');if(!answer)throw Error(q.type==='mcq'?'정답이라고 생각하는 보기를 선택해 주세요.':'답안을 입력해 주세요.');const currentPage=page;const result=await grade(s.id,key,answer);if(page!==currentPage)return;$('answer').hidden=true;$('feedback').innerHTML=`<h2 class="${result.isCorrect?'correct':'wrong'}">${result.isCorrect?'정답입니다!':'오답입니다. 오답노트에 저장되었습니다.'}</h2><p>정답: ${esc(result.correctAnswer)}</p>${optionImage({imagePath:result.correctOptionImage})}<p>해설: ${esc(result.explanation||'등록된 해설이 없습니다.')}</p>${image({imagePath:result.explanationImage})}${btn('next',index+1===s.actualCount?'학습 결과':'다음 문제','')}`;click('next',quiz)})}
+function quiz(){const s=db.sessions[run];if(!s||s.userId!==uid)return dashboard();const index=s.questionIds.findIndex(k=>!db.attempts[s.id+'_'+k]);if(index<0)return results(s.id);const key=s.questionIds[index],q=db.questions[key];if(!accessible(q)||q.updatedAt!==s.versions[key]){learning();msg('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.',true);return}show(`<h1>문제 풀이</h1><p>${index+1} / ${s.actualCount} 문제</p><progress value="${index}" max="${s.actualCount}"></progress><article class="card">${problemBody(q,true)}<p class="muted">문제 제출자: ${esc(db.users[q.ownerId]?.nickname||'알 수 없음')}</p><form id="answer">${q.type==='mcq'?s.optionOrders[key].map((k,i)=>{const option=q.options.find(o=>o.id===k);return `<label class="choice"><input type="radio" name="answer" value="${esc(k)}"><span class="choice-body">${mathProblemText(option.text)}${optionImage(option,i)}</span></label>`;}).join(''):field('answer','답안')}<button type="submit">정답 제출</button></form><div id="feedback" aria-live="polite"></div></article>`);submit('answer',async f=>{const answer=val(f,'answer');if(!answer)throw Error(q.type==='mcq'?'정답이라고 생각하는 보기를 선택해 주세요.':'답안을 입력해 주세요.');const currentPage=page;const result=await grade(s.id,key,answer);if(page!==currentPage)return;$('answer').hidden=true;$('feedback').innerHTML=`<h2 class="${result.isCorrect?'correct':'wrong'}">${result.isCorrect?'정답입니다!':'오답입니다. 오답노트에 저장되었습니다.'}</h2><p>정답: ${esc(result.correctAnswer)}</p>${optionImage({imagePath:result.correctOptionImage})}<p>해설: ${esc(result.explanation||'등록된 해설이 없습니다.')}</p>${image({imagePath:result.explanationImage})}${btn('next',index+1===s.actualCount?'학습 결과':'다음 문제','')}`;click('next',quiz)})}
 async function grade(sid,key,answer){const s=db.sessions[sid],q=db.questions[key],ak=sid+'_'+key;if(!s||s.userId!==uid||!s.questionIds.includes(key))throw Error('해당 학습 기록에 접근할 수 없습니다.');if(!accessible(q)||q.updatedAt!==s.versions[key])throw Error('문제 내용 또는 접근 권한이 변경되었습니다. 학습을 다시 시작해 주세요.');const a=await readAnswer(key);const correctOptionImage=q.options.find(o=>o.id===a.correctOptionId)?.imagePath||null;if(db.attempts[ak])return {...db.attempts[ak],correctOptionImage,explanationImage:a.explanationImage||null};if(s.questionIds.find(k=>!db.attempts[sid+'_'+k])!==key)throw Error('출제 순서가 올바르지 않습니다.');if(!answer||(q.type==='mcq'&&!q.options.some(o=>o.id===answer)))throw Error('답안을 확인해 주세요.');const normalizeAnswer=q.ownerId===sampleOwnerId?normalizeSampleAnswer:normalize;const isCorrect=q.type==='mcq'?answer===a.correctOptionId:normalizeAnswer(answer)===normalizeAnswer(a.correctText);const r={userId:uid,sessionId:sid,questionId:key,submittedAnswer:answer,isCorrect,correctAnswer:answerText(q,a),correctOptionImage,explanation:a.explanation,explanationImage:a.explanationImage||null,grade:q.grade,subject:q.subject,unit:q.unit,topic:q.topic,submittedAt:now()};await commit(d=>{const {explanationImage,correctOptionImage,...record}=r;d.attempts[ak]=record;const nk=uid+'_'+key,n=d.wrongNotes[nk];if(!isCorrect)d.wrongNotes[nk]={userId:uid,questionId:key,subject:q.subject,unit:q.unit,topic:q.topic,wrongCount:(n?.wrongCount||0)+1,resolved:false,lastAttemptId:ak,updatedAt:now()};else if(n&&s.retry){n.resolved=true;n.lastAttemptId=ak;n.updatedAt=now()}if(s.questionIds.every(k=>d.attempts[sid+'_'+k])){d.sessions[sid].status='completed';d.sessions[sid].completedAt=now()}});return r}
 function results(sid){const rows=Object.values(db.sessions).filter(s=>s.userId===uid&&s.status==='completed'&&(!sid||s.id===sid)).sort((a,b)=>b.completedAt.localeCompare(a.completedAt));show(`<h1>학습 결과</h1>${rows.map(s=>{const correct=s.questionIds.filter(k=>db.attempts[s.id+'_'+k]?.isCorrect).length,score=Math.round(correct/s.actualCount*1000)/10;return `<article class="card"><p class="muted">${esc(new Date(s.completedAt).toLocaleString('ko-KR'))}</p><h2>총점 ${score}점</h2><p>전체 ${s.actualCount}문제 · 정답 ${correct}개 · 오답 ${s.actualCount-correct}개</p><p>정답률 ${score}%</p></article>`}).join('')||'<p>저장된 학습 결과가 없습니다.</p>'}${btn('notes','오답노트 이동')}`);click('notes',notes)}
 function notes(){
@@ -982,8 +1059,7 @@ function notes(){
     $('notesList').innerHTML=visibleNotes.map(n=>{
       const q=db.questions[n.questionId],ok=accessible(q);
       return `<article class="card"><p class="muted">${esc(n.subject+' · '+n.unit+' · '+n.topic)}</p>
-        <h2>${ok?esc(q.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.'}</h2>
-        ${ok?image(q):''}
+        ${ok?problemBody(q,true):'<h2>현재 이용할 수 없는 문제입니다.</h2>'}
         <p>반복 오답 ${n.wrongCount}회 · ${n.resolved?'해결 완료':'미해결'}</p>
         ${ok?btn('retry-'+n.questionId,'다시 풀기'):''}</article>`;
     }).join('')||'<p>저장된 오답 문제가 없습니다.</p>';
@@ -1107,9 +1183,12 @@ async function buildNotesPdf(entries){
   for(const [index,{note,question,answer}] of entries.entries()){
     reserve(145);
     writeText((index+1)+'. '+[note.subject,note.unit,note.topic].filter(Boolean).join(' / '),28,true);
-    writeText(question?(question.text||'이미지 문제'):'현재 이용할 수 없는 문제입니다.',32);
+    if(question&&useOriginalProblemImage(question))await writeImage(question.imagePath);
+    else{
+      writeText(question?(normalizeMathGlyphs(question.text)||'이미지 문제'):'현재 이용할 수 없는 문제입니다.',32);
+      if(question)await writeImage(question.imagePath);
+    }
     if(question){
-      await writeImage(question.imagePath);
       for(const [i,option] of (question.options||[]).entries()){
         writeText((i+1)+') '+(option.text||'그림 보기'),27);
         await writeImage(option.imagePath);
@@ -1248,8 +1327,7 @@ async function openTestCatalog(){
       <h2>${admin?'전체 등록 문제':'내 문제와 공개 문제'}</h2>
       ${questions.length?questions.map(q=>`<article class="card">
         <p class="muted">${esc([q.grade,q.subject,q.unit,q.topic].filter(Boolean).join(' · '))} · ${q.visibility==='public'?'공개':'비공개'}</p>
-        <h3>${esc(q.text||'이미지 문제')}</h3>
-        ${image(q)}
+        ${problemBody(q,true)}
         ${renderOptions(q.options)}
       </article>`).join(''):'<p>표시할 등록 문제가 없습니다.</p>'}
     `);
@@ -1389,11 +1467,11 @@ async function readPhotoText(photo,includeMarkers=false,layoutMode='6'){
         if(!word.bbox)continue;
         const x=(word.bbox.x0-24)*scaleX,y=(word.bbox.y0-24)*scaleY;
         const width=(word.bbox.x1-word.bbox.x0)*scaleX,height=(word.bbox.y1-word.bbox.y0)*scaleY;
-        positionedWords.push({text:word.text.trim(),x,y,width,height});
+        positionedWords.push({text:normalizeMathGlyphs(word.text).trim(),x,y,width,height});
         if(symbol)markers.push({number:'①②③④⑤'.indexOf(symbol)+1,x,y,height});
       }
     }
-    return {text:best.text.trim(),confidence:best.confidence,markers,words:positionedWords};
+    return {text:normalizeMathGlyphs(best.text).trim(),confidence:best.confidence,markers,words:positionedWords};
   }catch{
     throw Error('사진에서 글자를 읽지 못했습니다. 인터넷 연결과 사진 상태를 확인해 주세요.');
   }finally{
