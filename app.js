@@ -401,11 +401,22 @@ function openProblemCamera(onPhoto,openNativePicker){
   void startCamera();
 }
 
-function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option></select></label><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진을 선택하거나 촬영한 후 글자를 추출하면 문제 내용에 입력됩니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<div id="mcq">${Array.from({length:5},(_,i)=>field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{$('scanPanel').hidden=mode.value!=='scan'};click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{
+function splitOcrChoices(text){
+  // Circled markers may appear inline, while ordinary markers must start a line.
+  const markers=[...text.matchAll(/([①②③④⑤])|^[ \t]*(?:[（(]([1-5])[）)]|([1-5])[）)]|([1-5])[.．、:：](?=[ \t\r\n]))/gm)];
+  const numbers=markers.map(match=>match[1]?'①②③④⑤'.indexOf(match[1])+1:Number(match[2]||match[3]||match[4]));
+  if(numbers.length!==5||numbers.some((number,index)=>number!==index+1))return null;
+  const stem=text.slice(0,markers[0].index).trim();
+  const options=markers.map((match,index)=>
+    text.slice(match.index+match[0].length,markers[index+1]?.index).trim().replace(/\s*\r?\n\s*/g,' ')
+  );
+  return stem&&options.every(Boolean)?{stem,options}:null;
+}
+
+function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Error('본인이 등록한 문제만 수정할 수 있습니다.');const a=db.questionAnswers[key]||{};let pic=q.imagePath||null,exPic=a.explanationImage||null,pending=false,invalid=false,exInvalid=false,scanSource=null;show(`<h1>문제 ${key?'수정':'등록'}</h1><form id="edit" novalidate>${filters(true,q)}${select('type','문제 유형',[['mcq','객관식'],['short','주관식']],q.type||'mcq')}<label>문제 등록 방식<select id="scanMode"><option value="original">첨부파일 그대로 사용</option><option value="scan">사진에서 글자 추출</option></select></label><p>문제 이미지</p><button type="button" id="chooseProblemImage" class="secondary" aria-expanded="false" aria-controls="problemImageOptions">파일 선택</button><div id="problemImageOptions" class="actions" hidden>${btn('pickProblemFile','파일에서 선택')}${btn('takeProblemPhoto','카메라로 촬영')}</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden><input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden><div id="scanPanel" hidden><p>사진에서 읽은 글은 문제 내용에 들어갑니다. 객관식은 보기 번호를 읽어 보기 칸을 채웁니다.</p><div id="scanPreview"></div>${btn('analyze','글자 추출')}${btn('keepOriginal','원본 이미지 사용')}</div><div id="preview">${image({imagePath:pic})}</div>${btn('remove','이미지 제거')}<label>문제 내용<textarea name="text">${esc(q.text)}</textarea></label><div id="mcq">${Array.from({length:5},(_,i)=>field('o'+i,'보기 '+(i+1),q.options?.[i]?.text)).join('')}${select('correct','정답 보기',[['','선택'],...Array.from({length:5},(_,i)=>[String(i),String(i+1)+'번'])],String(q.options?.findIndex(o=>o.id===a.correctOptionId)??-1))}</div><div id="short">${field('shortAnswer','단답형 정답',a.correctText)}</div><label>해설 (선택)<textarea name="explanation">${esc(a.explanation)}</textarea></label><label>해설 이미지 파일 선택<input id="exFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>해설 카메라 촬영<input id="exCamera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><div id="exPreview">${image({imagePath:exPic})}</div>${btn('exRemove','해설 이미지 제거')}<h2>기타사항 (선택)</h2>${field('bookName','문제집명',q.bookName)}${field('bookPage','쪽수',q.bookPage)}${field('bookNumber','번호',q.bookNumber)}${select('visibility','공개 여부' ,[['private','비공개'],['public','공개']],q.visibility||'private')}<div class="actions"><button type="submit">저장</button>${btn('cancel','취소')}</div></form>`);const type=$('edit').elements.type;function toggle(){$('mcq').hidden=type.value!=='mcq';$('short').hidden=type.value!=='short'}type.onchange=toggle;toggle();const editorPage=page;const active=()=>page===editorPage;const mode=$('scanMode');mode.onchange=()=>{$('scanPanel').hidden=mode.value!=='scan'};click('keepOriginal',()=>{if(pending||!scanSource)return;pic=scanSource;invalid=false;$('preview').innerHTML=image({imagePath:pic});msg('원본 이미지로 설정했습니다.')});click('analyze',async()=>{
   if(pending)return;
   if(!scanSource)throw Error('먼저 문제 사진을 선택해 주세요.');
   const textField=$('edit').elements.text;
-  const originalText=textField.value;
   const extractButton=$('analyze');
   pending=true;
   extractButton.disabled=true;
@@ -414,12 +425,24 @@ function editor(key){const q=key?db.questions[key]:{};if(key&&!own(q))throw Erro
     const {text, confidence}=await readPhotoText(scanSource);
     if(!active())return;
     if(!text)throw Error('읽을 수 있는 글자를 찾지 못했습니다. 글자가 선명하게 보이도록 다시 촬영해 주세요.');
-    if(textField.value!==originalText||originalText.trim()){
-      if(!confirm('문제 내용에 입력된 글을 사진에서 읽은 글자로 바꿀까요?'))return;
+    const choices=type.value==='mcq'?splitOcrChoices(text):null;
+    const form=$('edit').elements;
+    const optionFields=choices?choices.options.map((_,i)=>form['o'+i]):[];
+    const replacesOptions=optionFields.some((field,i)=>field.value.trim()&&field.value!==choices.options[i]);
+    if(textField.value.trim()||replacesOptions){
+      const prompt=choices?'기존 문제 내용과 보기를 추출한 내용으로 바꿀까요?':'기존 문제 내용을 추출한 내용으로 바꿀까요?';
+      if(!confirm(prompt))return;
     }
-    textField.value=text;
+    textField.value=choices?.stem??text;
+    if(choices){
+      const changed=optionFields.some((field,i)=>field.value!==choices.options[i]);
+      optionFields.forEach((field,i)=>{field.value=choices.options[i];});
+      if(changed)form.correct.value='';
+    }
     invalid=false;
-    msg(confidence<75?'일부 글자가 정확하지 않을 수 있습니다. 사진과 비교해 수정하거나 반듯하게 다시 촬영해 주세요.':'글자를 추출했습니다. 저장하기 전에 사진과 비교해 확인해 주세요.');
+    const review=confidence<75?' 일부 글자가 정확하지 않을 수 있으니 원본과 비교해 주세요.':' 저장하기 전에 원본과 비교해 주세요.';
+    const status=choices?'문제 내용과 보기 5개를 채웠습니다.':type.value==='mcq'?'보기 5개를 구분하지 못해 읽은 글을 문제 내용에 넣었습니다.':'문제 내용을 채웠습니다.';
+    msg(status+review);
   }finally{
     pending=false;
     extractButton.disabled=false;
