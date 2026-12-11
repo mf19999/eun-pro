@@ -373,7 +373,7 @@ const getFilters=f=>Object.fromEntries([...categories.map(x=>x[0]),'difficulty']
 const matches=(q,f)=>Object.entries(f).every(([k,v])=>!v||q[k]===v);
 const source=q=>[q.bookName&&`문제집: ${q.bookName}`,q.bookPage&&`쪽수: ${q.bookPage}`,q.bookNumber&&`번호: ${q.bookNumber}`].filter(Boolean).join(" · ");
 const image=q=>q.imagePath&&/^data:image\/(jpeg|png|webp);base64,/.test(q.imagePath)?`<img src="${esc(q.imagePath)}" alt="문제 첨부 이미지">`:'';
-function bank(pub=false,draftsOnly=false){show(`<h1>${pub?'공개 문제은행':draftsOnly?'PDF 초안':'개인 문제은행'}</h1><div class="actions">${btn('mine','개인 문제은행')}${btn('public','공개 문제은행')}${pub?'':btn('draftBank','PDF 초안')}${btn('add','문제 등록','')}</div><form id="search">${filters()}${field('keyword','검색어')}<button type="submit">검색</button></form><div id="list"></div>`);click('mine',()=>bank(false));click('public',()=>bank(true));if(!pub)click('draftBank',()=>bank(false,true));click('add',()=>editor());function draw(f={},keyword=''){const rows=all().filter(q=>(pub?q.visibility==='public'&&!q.draft:q.ownerId===uid&&(!draftsOnly||q.draft))&&matches(q,f)&&[q.text,q.grade,q.subject,q.unit,q.topic,q.bookName,q.bookPage,q.bookNumber].join(' ').toLowerCase().includes(keyword.toLowerCase()));if(draftsOnly)rows.sort((a,b)=>(a.bookName||'').localeCompare(b.bookName||'')||Number(a.bookPage)-Number(b.bookPage)||Number(a.bookNumber)-Number(b.bookNumber));$('list').innerHTML=rows.length?rows.map(q=>`<article class="card"><div class="muted">${esc([q.grade,q.subject,q.unit,q.topic,q.difficulty].join(' · '))} · ${q.draft?'PDF 초안':q.visibility==='public'?'공개':'비공개'}</div>${problemBody(q,true)}<p class="muted">${esc(source(q))}</p><div class="actions">${btn('detail-'+q.id,'상세')}${own(q)?btn('edit-'+q.id,'수정')+btn('delete-'+q.id,'삭제','danger'):''}${btn('clone-'+q.id,'복제')}</div></article>`).join(''):'<p>검색 조건에 맞는 문제가 없습니다.</p>';rows.forEach(q=>{click('detail-'+q.id,()=>detail(q.id,pub));click('clone-'+q.id,async()=>{const src=db.questions[q.id];if(!accessible(src))throw Error('이 문제는 복제할 수 없습니다.');const answer=await readAnswer(q.id);const key=id();await commit(d=>{d.questions[key]={...src,id:key,ownerId:uid,visibility:'private',createdAt:now(),updatedAt:now()};d.questionAnswers[key]={...answer,ownerId:uid}});bank(false);msg('개인 문제은행에 복제되었습니다.')});if(own(q)){click('edit-'+q.id,()=>editor(q.id));click('delete-'+q.id,async()=>{if(!own(db.questions[q.id]))throw Error('권한이 없습니다.');if(confirm('문제를 삭제할까요?')){await commit(d=>{d.questions[q.id].deleted=true;d.questions[q.id].updatedAt=now()});bank(pub,draftsOnly);msg('문제가 삭제되었습니다.')}})}})}submit('search',f=>draw(getFilters(f),val(f,'keyword')));draw()}
+function bank(pub=false,draftsOnly=false){show(`<h1>${pub?'공개 문제은행':draftsOnly?'PDF 초안':'개인 문제은행'}</h1><div class="actions">${btn('mine','개인 문제은행')}${btn('public','공개 문제은행')}${pub?'':btn('draftBank','PDF 초안')+btn('openPdfBatch','PDF로 문제 한꺼번에 읽기')}${btn('add','문제 등록','')}</div><form id="search">${filters()}${field('keyword','검색어')}<button type="submit">검색</button></form><div id="list"></div>`);click('mine',()=>bank(false));click('public',()=>bank(true));if(!pub){click('draftBank',()=>bank(false,true));click('openPdfBatch',openPdfBatchSetup);}click('add',()=>editor());function draw(f={},keyword=''){const rows=all().filter(q=>(pub?q.visibility==='public'&&!q.draft:q.ownerId===uid&&(!draftsOnly||q.draft))&&matches(q,f)&&[q.text,q.grade,q.subject,q.unit,q.topic,q.bookName,q.bookPage,q.bookNumber].join(' ').toLowerCase().includes(keyword.toLowerCase()));if(draftsOnly)rows.sort((a,b)=>(a.bookName||'').localeCompare(b.bookName||'')||Number(a.bookPage)-Number(b.bookPage)||Number(a.bookNumber)-Number(b.bookNumber));$('list').innerHTML=rows.length?rows.map(q=>`<article class="card"><div class="muted">${esc([q.grade,q.subject,q.unit,q.topic,q.difficulty].join(' · '))} · ${q.draft?'PDF 초안':q.visibility==='public'?'공개':'비공개'}</div>${problemBody(q,true)}<p class="muted">${esc(source(q))}</p><div class="actions">${btn('detail-'+q.id,'상세')}${own(q)?btn('edit-'+q.id,'수정')+btn('delete-'+q.id,'삭제','danger'):''}${btn('clone-'+q.id,'복제')}</div></article>`).join(''):'<p>검색 조건에 맞는 문제가 없습니다.</p>';rows.forEach(q=>{click('detail-'+q.id,()=>detail(q.id,pub));click('clone-'+q.id,async()=>{const src=db.questions[q.id];if(!accessible(src))throw Error('이 문제는 복제할 수 없습니다.');const answer=await readAnswer(q.id);const key=id();await commit(d=>{d.questions[key]={...src,id:key,ownerId:uid,visibility:'private',createdAt:now(),updatedAt:now()};d.questionAnswers[key]={...answer,ownerId:uid}});bank(false);msg('개인 문제은행에 복제되었습니다.')});if(own(q)){click('edit-'+q.id,()=>editor(q.id));click('delete-'+q.id,async()=>{if(!own(db.questions[q.id]))throw Error('권한이 없습니다.');if(confirm('문제를 삭제할까요?')){await commit(d=>{d.questions[q.id].deleted=true;d.questions[q.id].updatedAt=now()});bank(pub,draftsOnly);msg('문제가 삭제되었습니다.')}})}})}submit('search',f=>draw(getFilters(f),val(f,'keyword')));draw()}
 function normalizeMathGlyphs(value){
   return String(value??'')
     .replace(/[\u{1D400}-\u{1D7FF}]/gu,character=>character.normalize('NFKC'))
@@ -699,25 +699,125 @@ async function extractPdfDrafts(canvas,items,viewport,selection){
   return regions.map(region=>pdfDraftFromWords(canvas,region,words));
 }
 
-async function savePdfDrafts(drafts,filename,pageNumber){
+async function loadPdfDocument(file,fingerprint=false){
+  if(!/\.pdf$/i.test(file.name)||file.size>30*1024*1024)throw Error('30MB 이하의 PDF 파일을 선택해 주세요.');
+  const [engine,data]=await Promise.all([import(PDFJS_ROOT+'/legacy/build/pdf.min.mjs'),file.arrayBuffer()]);
+  const hash=fingerprint?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),
+    byte=>byte.toString(16).padStart(2,'0')).join(''):'';
+  engine.GlobalWorkerOptions.workerSrc=PDFJS_ROOT+'/legacy/build/pdf.worker.min.mjs';
+  return {
+    hash,
+    task:engine.getDocument({data:new Uint8Array(data),isEvalSupported:false,cMapUrl:PDFJS_ROOT+'/cmaps/',
+      cMapPacked:true,standardFontDataUrl:PDFJS_ROOT+'/standard_fonts/',wasmUrl:PDFJS_ROOT+'/wasm/'})
+  };
+}
+
+async function renderPdfQuestionPage(pdf,pageNumber,canvas){
+  const pdfPage=await pdf.getPage(pageNumber);
+  try{
+    const original=pdfPage.getViewport({scale:1});
+    const viewport=pdfPage.getViewport({scale:2200/Math.max(original.width,original.height)});
+    canvas.width=Math.ceil(viewport.width);
+    canvas.height=Math.ceil(viewport.height);
+    await pdfPage.render({canvas,canvasContext:canvas.getContext('2d'),viewport}).promise;
+    return {viewport,items:(await pdfPage.getTextContent()).items};
+  }finally{pdfPage.cleanup();}
+}
+
+function openPdfBatchSetup(){
+  const suggested={
+    grade:['초1','초2','초3','초4','초5','초6','중1','중2','중3','고1','고2','고3'],
+    subject:['국어','수학','과학','영어','사회','역사']
+  };
+  show('<h1>PDF로 문제 한꺼번에 읽기</h1><form id="pdfBatchForm">'+
+    categories.map(([name,label])=>{
+      const values=new Set([...(suggested[name]||[]),...all().map(q=>q[name]).filter(Boolean)]);
+      return '<label>'+label+'<input name="'+name+'" list="batch-'+name+'" required>'+
+        '<datalist id="batch-'+name+'">'+[...values].map(value=>'<option value="'+esc(value)+'"></option>').join('')+
+        '</datalist></label>';
+    }).join('')+
+    '<label>PDF 파일<input type="file" name="pdf" accept=".pdf,application/pdf" required></label>'+
+    '<p>각 문제를 비공개 초안으로 저장합니다. 번호를 구분하기 어려운 페이지는 원본 이미지가 담긴 초안 한 개로 저장합니다.</p>'+
+    '<p id="pdfBatchProgress" role="status"></p>'+
+    '<div class="actions"><button type="submit">PDF 전체를 초안으로 저장</button>'+btn('cancelPdfBatch','돌아가기')+'</div></form>');
+  click('cancelPdfBatch',()=>bank(false,true));
+  submit('pdfBatchForm',async form=>{
+    const file=form.get('pdf');
+    if(!file?.size)throw Error('PDF 파일을 선택해 주세요.');
+    const metadata=Object.fromEntries(categories.map(([name])=>[name,val(form,name)]));
+    if(Object.values(metadata).some(value=>!value))throw Error('학년, 과목, 대단원, 소주제를 입력해 주세요.');
+    const importPage=page, owner=uid, progress=$('pdfBatchProgress');
+    const active=()=>page===importPage&&uid===owner;
+    let task, saved=0, skipped=0;
+    const pageImages=[];
+    try{
+      msg();
+      progress.textContent='PDF를 여는 중입니다.';
+      const opened=await loadPdfDocument(file,true);
+      task=opened.task;
+      if(!active())return;
+      const pdf=await task.promise;
+      const canvas=document.createElement('canvas');
+      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
+        if(!active())return;
+        const key='pdf-'+owner+'-'+opened.hash+'-'+pageNumber+'-';
+        if(Object.keys(db.questions).some(id=>id.startsWith(key))){
+          skipped++;
+          continue;
+        }
+        progress.textContent=pageNumber+' / '+pdf.numPages+'페이지 읽는 중 · '+saved+'개 저장됨';
+        const {items,viewport}=await renderPdfQuestionPage(pdf,pageNumber,canvas);
+        let drafts;
+        try{drafts=await extractPdfDrafts(canvas,items,viewport,null);}
+        catch{
+          pageImages.push(pageNumber);
+          drafts=[{
+            text:pdfTextInArea(items,viewport,{x:0,y:0,width:canvas.width,height:canvas.height}).text,
+            imagePath:canvas.toDataURL('image/jpeg',0.86),wholePage:true
+          }];
+        }
+        if(!active())return;
+        saved+=await savePdfDrafts(drafts,file.name,pageNumber,metadata,key);
+      }
+      if(!active())return;
+      bank(false,true);
+      const notes=[];
+      if(saved)notes.push('비공개 초안 '+saved+'개를 저장했습니다.');
+      if(skipped)notes.push('이미 가져온 '+skipped+'개 페이지는 건너뛰었습니다.');
+      if(pageImages.length)notes.push('원본 페이지 이미지로 보관한 쪽: '+pageImages.join(', ')+'쪽.');
+      msg(notes.join(' '));
+    }catch(error){
+      if(!active())return;
+      const reason=error.name==='PasswordException'?'암호로 보호된 PDF입니다.':authError(error);
+      throw Error((saved?'완료한 '+saved+'개 초안은 저장되어 있습니다. 같은 파일로 이어서 시도할 수 있습니다. ':'')+reason);
+    }finally{await task?.destroy().catch(()=>{});}
+  });
+}
+
+async function savePdfDrafts(drafts,filename,pageNumber,metadata={},keyPrefix=''){
   if(!uid)throw Error('로그인 후 저장해 주세요.');
   const ownerId=uid, time=now();
+  let inserted=0;
   await commit(next=>{
     for(const [index,draft] of drafts.entries()){
-      const key=id(), multiple=!!(draft.options||draft.optionImages);
+      const key=keyPrefix?keyPrefix+(draft.wholePage?'page':index+1):id();
+      if(next.questions[key])continue;
+      const multiple=!!(draft.options||draft.optionImages);
       const options=multiple?Array.from({length:5},(_,i)=>({
         id:id(),text:draft.options?.[i]||'',imagePath:draft.optionImages?.[i]||null
       })):[];
       next.questions[key]={
         id:key,ownerId,draft:true,preferImage:true,visibility:'private',deleted:false,
-        grade:'',subject:'',unit:'',topic:'',difficulty:'',
+        grade:metadata.grade??'',subject:metadata.subject??'',unit:metadata.unit??'',topic:metadata.topic??'',difficulty:'',
         type:multiple?'mcq':'short',text:draft.text||'',options,imagePath:draft.imagePath,
-        bookName:filename,bookPage:String(pageNumber),bookNumber:String(draft.number??index+1),
+        bookName:filename,bookPage:String(pageNumber),bookNumber:draft.wholePage?'페이지 전체':String(draft.number??index+1),
         createdAt:time,updatedAt:time
       };
       next.questionAnswers[key]={ownerId,correctOptionId:null,correctText:null,explanation:'',explanationImage:null};
+      inserted++;
     }
   });
+  return inserted;
 }
 
 function openPdfQuestionImporter(setProblem,setImage,onDraftsSaved){
@@ -815,19 +915,11 @@ function openPdfQuestionImporter(setProblem,setImage,onDraftsSaved){
     pageReady=false;
     preview.hidden=true;
     updateSelection(null);
-    const pdfPage=await pdf.getPage(Number(pagePicker.value));
-    try{
-      const original=pdfPage.getViewport({scale:1});
-      viewport=pdfPage.getViewport({scale:2200/Math.max(original.width,original.height)});
-      canvas.width=Math.ceil(viewport.width);
-      canvas.height=Math.ceil(viewport.height);
-      await pdfPage.render({canvas,canvasContext:canvas.getContext('2d'),viewport}).promise;
-      items=(await pdfPage.getTextContent()).items;
-      if(closed)return;
-      pageReady=true;
-      preview.hidden=false;
-      status.textContent='문제 한 개를 둘러싸도록 드래그해 주세요. 페이지에 문제가 하나면 전체 페이지를 읽을 수 있습니다.';
-    }finally{pdfPage.cleanup();}
+    ({viewport,items}=await renderPdfQuestionPage(pdf,Number(pagePicker.value),canvas));
+    if(closed)return;
+    pageReady=true;
+    preview.hidden=false;
+    status.textContent='문제 한 개를 둘러싸도록 드래그해 주세요. 페이지에 문제가 하나면 전체 페이지를 읽을 수 있습니다.';
   }
 
   async function task(action){
@@ -850,10 +942,9 @@ function openPdfQuestionImporter(setProblem,setImage,onDraftsSaved){
     preview.hidden=true;
     updateSelection(null);
     status.textContent='PDF를 여는 중입니다.';
-    const [engine,data]=await Promise.all([import(PDFJS_ROOT+'/legacy/build/pdf.min.mjs'),file.arrayBuffer()]);
-    if(closed)return;
-    engine.GlobalWorkerOptions.workerSrc=PDFJS_ROOT+'/legacy/build/pdf.worker.min.mjs';
-    pdfTask=engine.getDocument({data:new Uint8Array(data),isEvalSupported:false,cMapUrl:PDFJS_ROOT+'/cmaps/',cMapPacked:true,standardFontDataUrl:PDFJS_ROOT+'/standard_fonts/',wasmUrl:PDFJS_ROOT+'/wasm/'});
+    const opened=await loadPdfDocument(file);
+    if(closed){await opened.task.destroy();return;}
+    pdfTask=opened.task;
     pdf=await pdfTask.promise;
     filename=file.name;
     if(closed)return;
