@@ -117,3 +117,18 @@
   background: #245ac522;
   pointer-events: none;
 }
+
+.math-copy {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.math-copy math {
+  font-size: 1.05em;
+}
+
+#preferProblemImage {
+  display: inline-block;
+  width: auto;
+  margin-right: 6px;
+}
